@@ -265,6 +265,11 @@ def main_blind(onbuy):
         print(f"sale guard (blind): error x{n}: {text}", flush=True)
     verify(onbuy, spread(stats["ended_skus"], VERIFY_SAMPLE), VERIFY_WAIT)
     if stats["ok"] == 0 and stats["errors"]:
+        # 2026-11-29 YRA/Ardwick: foreign sales on GHOST listings (every refusal "SKU does not exist") failed the
+        # nightly although the by-sku API can never touch those - only the portal can. Report, do not fail.
+        if stats["error_text"].get("SKU does not exist", 0) == stats["errors"]:
+            print("sale guard: every refusal is 'SKU does not exist' (ghost listings, portal-only) - not a guard failure", flush=True)
+            return
         raise SystemExit(1)
 
 
@@ -313,6 +318,11 @@ def main():
             print(f"sale guard: alert mail not sent: {exc}", flush=True)
     verify(onbuy, spread(stats["ended_skus"], VERIFY_SAMPLE), VERIFY_WAIT)
     if stats["ok"] == 0 and stats["errors"]:
+        # 2026-11-29 YRA/Ardwick: foreign sales on GHOST listings (every refusal "SKU does not exist") failed the
+        # nightly although the by-sku API can never touch those - only the portal can. Report, do not fail.
+        if stats["error_text"].get("SKU does not exist", 0) == stats["errors"]:
+            print("sale guard: every refusal is 'SKU does not exist' (ghost listings, portal-only) - not a guard failure", flush=True)
+            return
         raise SystemExit(1)
 
 
