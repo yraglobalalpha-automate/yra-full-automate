@@ -18,7 +18,8 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DENYLIST_FILE = os.path.join(HERE, "brand_denylist.txt")
-DEFAULT_NAMES = "Hisense, Homcom"
+DEFAULT_NAMES = ("Hisense, Homcom, Carolina Herrera, Lancome|Lancôme, Yves Saint Laurent|YSL, doTERRA, Tom Ford, DKNY, "
+                 "Dolce & Gabbana|Dolce and Gabbana|Dolce&Gabbana, Michael Kors, Elizabeth Arden, Chloe|Chloé, The Body Shop")
 STATUS_PREFIX = "Blocked brand"
 LEAD_WORDS = 3
 # What the sync already treats as "no brand" (generate_xml._NON_BRAND_VALUES, after normalize_brand) plus empty placeholders.
