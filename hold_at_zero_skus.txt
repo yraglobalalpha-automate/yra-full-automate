@@ -34,3 +34,5 @@
 # 2026-11-25 the nightly found these listings showing ANOTHER product - zeroed and frozen automatically; release only after the page or the row is fixed
 722996923711  # Amazon row 1510: row = VonHaus Tool Kit 53pc, Small Household DIY To | page = VonHaus Household Tool Kit - 53pc Tool Kit fo
 # 2026-11-30 the nightly found these listings showing ANOTHER product - zeroed and frozen automatically; release only after the page or the row is fixed
+# 2026-12-01 the nightly found these listings showing ANOTHER product - zeroed and frozen automatically; release only after the page or the row is fixed
+915838768117  # Amazon row 3548: row = Amita 14" FHD Pink Laptop | DDR4 RAM & J4105 | page = 14'' Slim Pink Laptop for Students and Home U
