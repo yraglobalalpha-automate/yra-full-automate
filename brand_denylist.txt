@@ -7,3 +7,17 @@
 # (backup tab "Removed 2026-11-04").
 Hisense
 Homcom
+#
+# 2026-12-01 (user order): OnBuy refused these brands on GTV pending brand-authorisation documents we do not hold;
+# the user ordered them never listed on any store.
+Carolina Herrera
+Lancome | Lancôme
+Yves Saint Laurent | YSL
+doTERRA
+Tom Ford
+DKNY
+Dolce & Gabbana | Dolce and Gabbana | Dolce&Gabbana
+Michael Kors
+Elizabeth Arden
+Chloe | Chloé
+The Body Shop
