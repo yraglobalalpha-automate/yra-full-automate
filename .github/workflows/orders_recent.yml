@@ -1,0 +1,49 @@
+name: Orders Recent (read-only)
+
+# The last N days of orders with prices and product names, no buyer data. See orders_recent.py.
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "How many days back"
+        required: false
+        default: "3"
+      status:
+        description: "Order status filter (empty = all)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: onbuy-api
+  cancel-in-progress: false
+
+jobs:
+  orders:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Orders
+        env:
+          ONBUY_CONSUMER_KEY: ${{ secrets.ONBUY_CONSUMER_KEY }}
+          ONBUY_SECRET_KEY: ${{ secrets.ONBUY_SECRET_KEY }}
+          ONBUY_SELLER_ID: ${{ secrets.ONBUY_SELLER_ID }}
+          ONBUY_SITE_ID: ${{ secrets.ONBUY_SITE_ID }}
+          DAYS: ${{ inputs.days }}
+          STATUS: ${{ inputs.status }}
+        run: python -u orders_recent.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: orders_recent
+          path: orders_recent.csv
