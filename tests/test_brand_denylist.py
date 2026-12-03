@@ -29,7 +29,10 @@ def test_variable_replaces_the_file_and_the_file_replaces_the_default(tmp_path):
 
 
 def test_a_missing_file_falls_back_to_the_default_but_an_empty_file_blocks_nothing(tmp_path):
-    assert [n for n, _ in bd.load(path=str(tmp_path / "gone.txt"), env_value="")] == ["Hisense", "Homcom"]
+    # the default grew on 2026-12-01 (the 11 OnBuy-refused luxury brands joined Hisense + Homcom): assert against it, not a frozen copy
+    fallback = [n for n, _ in bd.load(path=str(tmp_path / "gone.txt"), env_value="")]
+    assert fallback == [n for n, _ in bd.compile_names(bd.parse_names(bd.DEFAULT_NAMES))]
+    assert fallback[:2] == ["Hisense", "Homcom"] and len(fallback) >= 13
     empty = tmp_path / "empty.txt"
     empty.write_text("# nothing blocked\n", encoding="utf-8")
     assert bd.load(path=str(empty), env_value="") == []
