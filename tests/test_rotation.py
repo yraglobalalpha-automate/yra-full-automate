@@ -38,8 +38,11 @@ def test_a_stale_default_stock_row_outranks_a_fresh_one_unit_row():
     assert order([row(1, 10), row(5, 60)])[0] == 1
 
 
-def test_out_of_stock_rows_wait_behind_in_stock_rows():
-    assert order([row(0, 40), row(5, 20)])[0] == 1
+def test_out_of_stock_rows_jump_the_queue():
+    # a restock must go back on sale first (2026-12-03): at equal age 0 units outranks everything
+    assert order([row(0, 20), row(1, 20), row(5, 20)]) == [0, 1, 2]
+    # ... but nothing starves: a fresh out-of-stock row (score 25) waits behind a long-unchecked stock-5 row (score 60)
+    assert order([row(0, 10), row(5, 60)])[0] == 1
 
 
 def test_needs_human_row_that_is_not_live_is_deprioritised():

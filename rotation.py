@@ -11,9 +11,11 @@ a wrong order landed on a product that went out of stock days earlier.
 A row is now picked when age_hours x weight is highest, so a row's re-check
 FREQUENCY is proportional to its weight and nothing starves: a stale
 default-stock row eventually outranks a freshly checked 1-unit row. The
-weights encode how dangerous staleness is: few units left = riskier, a row
-already out of stock cannot oversell, and a row waiting on a human that is
-not live on OnBuy cannot sell at all. A LIVE flagged row keeps a normal
+weights encode urgency: an out-of-stock row ranks HIGHEST (2026-12-03, the
+user: a restock must go back on sale first; ROTATION_OOS_WEIGHT tunes it, 0.3
+restores the old cannot-oversell setting), then the fewer units left the
+riskier, and a row waiting on a human that is not live on OnBuy cannot sell
+at all. A LIVE flagged row keeps a normal
 weight - it is on sale, and a frozen duplicate can no longer be zeroed by
 anything else. Rows older than MAX_AGE_HOURS jump the queue (a hard cap on
 staleness whatever the weights say), and a never-checked row outranks all.
@@ -26,7 +28,7 @@ import os
 WEIGHT_BY_STOCK = {1: 2.0, 2: 1.8, 3: 1.6, 4: 1.4, 5: 1.0}
 WEIGHT_STOCK_6_TO_10 = 0.85
 WEIGHT_STOCK_OVER_10 = 0.7
-WEIGHT_OUT_OF_STOCK = 0.3      # cannot oversell; still re-checked to catch a restock
+WEIGHT_OUT_OF_STOCK = float(os.getenv("ROTATION_OOS_WEIGHT") or "2.5")   # top priority: a restock must go back on sale first (user 2026-12-03); 0.3 = the old cannot-oversell setting
 WEIGHT_NEEDS_HUMAN = 0.25      # flagged and not live: only a person can move it on
 MAX_AGE_HOURS = float(os.getenv("ROTATION_MAX_AGE_HOURS") or "72")
 
