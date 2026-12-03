@@ -8,7 +8,7 @@ name: Amazon Dispatcher (dynamic schedule)
 # AMAZON_DYNAMIC=0 (repo variable) = the old fixed cadence; the dashboard's Amazon page shows the plan.
 on:
   schedule:
-    - cron: "13 * * * *"   # hourly: GitHub drops many scheduled ticks, so "due" is a state test and the next tick catches up
+    - cron: "13,28,43,58 * * * *"   # 4 ticks an hour: GitHub drops most ticks, "due" stays a state test - extra ticks cost nothing
   workflow_dispatch:
     inputs:
       force:
