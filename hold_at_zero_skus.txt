@@ -37,3 +37,4 @@
 # 2026-12-01 the nightly found these listings showing ANOTHER product - zeroed and frozen automatically; release only after the page or the row is fixed
 915838768117  # Amazon row 3548: row = Amita 14" FHD Pink Laptop | DDR4 RAM & J4105 | page = 14'' Slim Pink Laptop for Students and Home U
 # 2026-12-03 the nightly found these listings showing ANOTHER product - zeroed and frozen automatically; release only after the page or the row is fixed
+# 2026-12-04 the nightly found these listings showing ANOTHER product - zeroed and frozen automatically; release only after the page or the row is fixed
