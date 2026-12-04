@@ -5,10 +5,28 @@ report drift - the dangerous class is a listing priced BELOW the sheet
 writer can be identified. FIX=1 pushes the sheet's price and stock back
 onto the drifted listings (batched by-SKU updates, 500 per call);
 without it this is a pure report. Product tabs only (first + Amazon).
+
+BOUNCE HANDLER (2026-12-04, two wrong orders in one night): a listing
+OnBuy's by-SKU endpoints refuse ("SKU does not exist") stays sellable
+while every zero and every price fix bounces off it - that is how a
+held collision listing sold a 3D-printer page at 29.86. With FIX on,
+the audit now also:
+  1. pairs sheet rows that have no live listing with live listings on
+     no sheet row, by a normalised SKU (case/space/comma/leading-zero
+     insensitive, unambiguous both ways) - the corrupted-platform-SKU
+     class of sku_aliases.py, discovered at runtime - and fixes those
+     through the live string;
+  2. for a fix that still bounces, DELETES the listing when it is
+     dangerous (wrong-content held, sellable while the sheet says 0,
+     or priced under the sheet), capped at BOUNCE_DELETE_MAX per run;
+     protected SKUs are never deleted. Everything else is reported.
+A deleted non-held listing's row recreates via reset_deleted_rows (the
+run prints the exact SKUs). BOUNCE_HANDLER=0 turns the whole step off.
 """
 import logging
 import os
 import time
+from collections import Counter
 
 import gspread
 from oauth2client.service_account import ServiceAccountCredentials
@@ -19,7 +37,7 @@ import json
 from onbuy_client import BASE_URL, OnBuyClient
 import held_skus
 import listings_cache
-from retry_utils import with_retry
+from retry_utils import raise_for_status, with_retry
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 log = logging.getLogger(__name__)
@@ -27,6 +45,8 @@ log = logging.getLogger(__name__)
 SHEET_NAME = "YRA_Full_Feed_Master"
 FIX = (os.getenv("FIX") or "0").strip().lower() in ("1", "yes", "true")
 TOL = float(os.getenv("TOLERANCE") or "0.02")
+BOUNCE = (os.getenv("BOUNCE_HANDLER") or "1").strip().lower() not in ("0", "no", "false", "off")
+BOUNCE_DELETE_MAX = int(os.getenv("BOUNCE_DELETE_MAX") or "20")
 
 
 def sheet_rows():
@@ -41,7 +61,7 @@ def sheet_rows():
             tabs.append(amz)
     except gspread.exceptions.WorksheetNotFound:
         pass
-    out = {}
+    out, created = {}, {}
     for tab in tabs:
         for idx, row in enumerate(tab.get_all_records()):
             sku = str(row.get("SKU") or "").replace(",", "").strip()
@@ -55,7 +75,9 @@ def sheet_rows():
                 stock = int(float(str(row.get("Stock") or "").replace(",", "") or 0))
             except (TypeError, ValueError):
                 stock = 0
-            out.setdefault(sku, (price, stock, tab.title, idx + 2))
+            if sku not in out:
+                out[sku] = (price, stock, tab.title, idx + 2)
+                created[sku] = str(row.get("OnBuy Product Created") or "").strip().upper() == "TRUE"
     defended = set()
     try:
         bb = book.worksheet("BuyBox")
@@ -67,11 +89,11 @@ def sheet_rows():
         pass
     except Exception as exc:  # noqa: BLE001 - advisory, never fatal
         log.warning("BuyBox tab read failed (%s) - defended-SKU exclusion off", str(exc)[:100])
-    return out, defended
+    return out, defended, created
 
 
 def live_listings(onbuy):
-    out = {}
+    out, raw = {}, {}
     # One shared sweep per nightly job (see listings_cache.py).
     raw_items = listings_cache.load()
     fetched = raw_items is None
@@ -122,21 +144,147 @@ def live_listings(onbuy):
         except (TypeError, ValueError):
             stock = 0
         out[sku] = (price, stock, str(it.get("updated_at") or ""))
+        raw[sku] = it
+    return out, raw
+
+
+def norm_sku(s):
+    """Case-, space-, comma- and leading-zero-insensitive SKU form."""
+    t = str(s or "").strip().upper().replace(" ", "").replace(",", "").lstrip("0")
+    return t or str(s or "").strip()
+
+
+def discover_aliases(sheet_skus, live_skus):
+    """{sheet_sku: live_sku} for sheet rows with no live listing whose
+    normalised SKU matches exactly one live listing on no sheet row -
+    the corrupted-platform-SKU class (sku_aliases.py) found at runtime.
+    Callers pass only CREATED sheet rows, so a never-created row can
+    never be paired with (and repriced onto) someone else's listing.
+    A pairing ambiguous on either side is dropped, exactly like the CSV."""
+    live_set = set(live_skus)
+    sheet_un = [s for s in sheet_skus if s not in live_set]
+    sheet_set = set(sheet_skus)
+    live_un = [s for s in live_skus if s not in sheet_set]
+    cs = Counter(norm_sku(s) for s in sheet_un)
+    cl = Counter(norm_sku(s) for s in live_un)
+    first = {}
+    for s in live_un:
+        first.setdefault(norm_sku(s), s)
+    out = {}
+    for s in sheet_un:
+        n = norm_sku(s)
+        if cs[n] == 1 and cl.get(n) == 1 and first[n] != s:
+            out[s] = first[n]
     return out
+
+
+def bounce_action(sheet_entry, live_entry, held):
+    """What to do about a listing whose by-SKU write was refused.
+    -> (action, reason); action is 'delete', 'report' or 'ignore'."""
+    if live_entry is None:
+        return "ignore", "not live on OnBuy (stale sheet flag; nothing can oversell)"
+    lp, lstock, upd = live_entry
+    if held:
+        return "delete", "wrong-content listing held at zero and the zero bounced"
+    sp, sstock = sheet_entry[0], sheet_entry[1]
+    if sstock == 0 and lstock > 0:
+        return "delete", f"sheet says stock 0 but OnBuy still sells {lstock} (oversell risk)"
+    if lstock > 0 and sp > 0 and lp < sp - TOL:
+        return "delete", f"live {lp:.2f} under sheet {sp:.2f} and unfixable (sells at a loss)"
+    return "report", "drifted but not dangerous (in stock, not underpriced)"
+
+
+def _delete_listing(onbuy, sku):
+    def _do():
+        resp = onbuy._send("DELETE", f"{BASE_URL}/listings/by-sku",
+                           what=f"onbuy delete_listing({sku})",
+                           json={"site_id": onbuy.site_id, "skus": [sku]})
+        log.info("DELETE %s raw response [%s]: %s", sku, resp.status_code, resp.text[:300])
+        raise_for_status(resp, what=f"onbuy delete_listing({sku})")
+        return resp
+    with_retry(_do, what=f"onbuy delete_listing({sku})", max_attempts=2)
+
+
+def handle_bounces(onbuy, failures, sheet, live_state, raw, wire, held, protected):
+    """failures: [(sheet_sku, error)] from the FIX batches. live_state is the
+    post-remap live map (sheet-keyed where an alias was discovered)."""
+    bounced = [(s, e) for s, e in failures if "does not exist" in e.lower()]
+    if not bounced:
+        return
+    log.info("BOUNCE HANDLER: %d of %d fix failures are 'SKU does not exist'", len(bounced), len(failures))
+    counts = Counter()
+    deleted, recreate, ticket = [], [], []
+    for sku, err in bounced:
+        w = wire.get(sku, sku)
+        entry = live_state.get(sku)
+        is_held = held_skus.is_held(sku, held) or held_skus.is_held(w, held)
+        action, reason = bounce_action(sheet.get(sku, (0.0, 0, "", 0)), entry, is_held)
+        if action == "delete" and (held_skus.is_held(sku, protected) or held_skus.is_held(w, protected)):
+            action, reason = "report", "protected SKU (protected_skus.txt) - never deleted"
+        if action == "delete" and len(deleted) >= BOUNCE_DELETE_MAX:
+            action, reason = "report", f"delete cap {BOUNCE_DELETE_MAX} reached - next sweep continues"
+        if action != "delete":
+            counts[action] += 1
+            if action == "report":
+                log.warning("  BOUNCE %s: %s", sku, reason)
+            continue
+        try:
+            _delete_listing(onbuy, w)
+        except Exception as exc:  # noqa: BLE001 - the unaddressable-even-to-DELETE class
+            if w != sku:
+                try:
+                    _delete_listing(onbuy, sku)
+                except Exception:  # noqa: BLE001
+                    exc = exc
+                else:
+                    exc = None
+            if exc is not None:
+                rec = raw.get(w) or raw.get(sku) or {}
+                ticket.append(sku)
+                counts["undeletable"] += 1
+                log.warning("  UNDELETABLE %s (ticket class): %s | opc %s listing %s | %s",
+                            sku, reason, rec.get("opc", "?"), rec.get("product_listing_id", "?"),
+                            str(exc)[:120])
+                continue
+        deleted.append(sku)
+        counts["deleted"] += 1
+        log.warning("  DELETED %s (%s): %s", sku, "wire " + w if w != sku else "by-sku", reason)
+        if not is_held:
+            recreate.append(sku)
+    log.info("BOUNCE HANDLER done: %d deleted, %d undeletable (ticket), %d reported, %d not live",
+             counts["deleted"], counts["undeletable"], counts["report"], counts["ignore"])
+    if recreate:
+        log.info("RECREATE these rows (listing deleted, row still wants to sell): "
+                 "run reset_deleted_rows with RESET_SKUS=%s", ",".join(recreate))
+    if ticket:
+        log.info("TICKET list (refuse both update and delete by SKU): %s", ",".join(ticket))
 
 
 def main():
     onbuy = OnBuyClient()
     if not onbuy.authenticate():
         raise SystemExit("OnBuy auth failed")
-    sheet, defended = sheet_rows()
-    live = live_listings(onbuy)
+    sheet, defended, created = sheet_rows()
+    live, raw = live_listings(onbuy)
     log.info("sheet rows with SKU: %d | live listings: %d", len(sheet), len(live))
+
+    # Corrupted-SKU twins (the platform stored a different string than we sent):
+    # compare and fix them through the live string instead of skipping them.
+    wire = discover_aliases([s for s in sheet if created.get(s)], list(live))
+    if wire:
+        log.info("ALIASES DISCOVERED at runtime: %d listing(s) live under a corrupted SKU "
+                 "(fixing via the live string; add stable ones to sku_aliases.csv)", len(wire))
+        for t, o in list(wire.items())[:20]:
+            log.info("  sheet %s -> live %r", t, o)
+        for t, o in wire.items():
+            live[t] = live.pop(o)
 
     # Listings that show ANOTHER product (hold_at_zero_skus.txt + what tonight's zero step found) never get the sheet's price/stock:
     # they are held at stock 0 (2026-10-05: such a listing was re-stocked by this very audit after the zero step and sold - a
     # wrong-item order). held_zero = those still showing stock; `live` no longer contains any held listing.
-    held_zero, live = held_skus.split_held(live, sheet, held_skus.held_set())
+    held = held_skus.held_set()
+    live_state = dict(live)
+    held_zero, live = held_skus.split_held(live, sheet, held)
     log.info("HELD at stock 0 (OnBuy shows another product): %d still showing stock", len(held_zero))
     for sku, price, ls, tab, rn in held_zero[:40]:
         log.info("  HELD %s [%s row %d]: live stock %d, price %.2f", sku, tab, rn, ls, price)
@@ -191,19 +339,26 @@ def main():
     payload = [(sku, sp, ss) for sku, sp, lp, ss, ls, upd, tab, rn in targets]
     payload += [(sku, price, 0) for sku, price, ls, tab, rn in held_zero]
     fixed = failed = 0
+    failures = []
     for c in range(0, len(payload), 500):
         chunk = payload[c:c + 500]
-        results = onbuy.update_listings_by_sku_batch(chunk)
+        results = onbuy.update_listings_by_sku_batch(
+            [(wire.get(sku, sku), p, s) for sku, p, s in chunk])
         outcome = {str((r or {}).get("sku") or "").strip(): str((r or {}).get("error") or "").strip()
                    for r in results or []}
         for sku, _p, _s in chunk:
-            err = outcome.get(sku, "no answer")
+            err = outcome.get(wire.get(sku, sku), "no answer")
             if err:
                 failed += 1
+                failures.append((sku, err))
                 log.warning("  FIX failed %s: %s", sku, err[:120])
             else:
                 fixed += 1
     log.info("FIX done: %d corrected, %d failed", fixed, failed)
+    if BOUNCE and failures:
+        protected = held_skus.load_skus(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                     held_skus.PROTECTED_FILE))
+        handle_bounces(onbuy, failures, sheet, live_state, raw, wire, held, protected)
 
 
 if __name__ == "__main__":
