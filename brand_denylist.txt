@@ -21,3 +21,8 @@ Michael Kors
 Elizabeth Arden
 Chloe | Chloé
 The Body Shop
+#
+# 2026-12-04 (user order): the 5 unaddressable listings the bounce handler ticketed turned out to be
+# Russell Hobbs brand-protected (OnBuy refused update AND delete by SKU); the user deleted them in the
+# dashboard and ordered the brand never listed on YRA again (rows removed, backup tab "Removed 2026-12-04").
+Russell Hobbs
