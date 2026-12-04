@@ -29,8 +29,8 @@ def _run_audit(monkeypatch, fix):
              "333": (8.00, 7, "Sheet1", 4)}     # held, already at stock 0
     live = {"111": (17.50, 10, "t"), "222": (5.00, 9, "t"), "333": (8.00, 0, "t")}
     monkeypatch.setattr(audit, "OnBuyClient", FakeAuditOnBuy)
-    monkeypatch.setattr(audit, "sheet_rows", lambda: (sheet, set()))
-    monkeypatch.setattr(audit, "live_listings", lambda onbuy: live)
+    monkeypatch.setattr(audit, "sheet_rows", lambda: (sheet, set(), {s: True for s in sheet}))
+    monkeypatch.setattr(audit, "live_listings", lambda onbuy: (live, {}))
     monkeypatch.setattr(audit.held_skus, "held_set", lambda *a, **k: {"111", "333"})
     monkeypatch.setattr(audit, "FIX", fix)
     audit.main()

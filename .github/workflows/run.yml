@@ -28,6 +28,10 @@ concurrency:
   group: onbuy-api
   cancel-in-progress: false
 
+permissions:
+  actions: write        # dispatch the drift sweep right after the sync (user 2026-12-04: instant price/stock on OnBuy)
+  contents: write       # the feed.xml fallback commit step pushes to the repo
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -147,3 +151,13 @@ jobs:
           git add feed.xml
           git commit -m "Auto update feed" || echo "No changes"
           git push
+
+      # Push every drifted price/stock straight onto OnBuy (user 2026-12-04:
+      # "prices and stocks should instantly change on OnBuy, not wait for night").
+      # The sweep also runs the bounce handler for listings whose by-SKU writes bounce.
+      - name: Sweep drifted prices onto OnBuy (per-sync safety net + bounce handler)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run audit_price_drift.yml -f fix=yes --ref "${GITHUB_REF_NAME}" || echo "sweep dispatch failed - the Amazon-sync sweep or the nightly covers it"
