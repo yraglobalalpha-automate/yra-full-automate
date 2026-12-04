@@ -59,3 +59,13 @@ jobs:
           AMAZON_DISPATCH_DELAY_S: ${{ vars.AMAZON_DISPATCH_DELAY_S }}
           AMAZON_KEY_WAIT_MIN: ${{ vars.AMAZON_KEY_WAIT_MIN }}
         run: python -u amazon_dispatch.py
+
+      - name: Keep the chain alive (GitHub dropped ALL hourly cron ticks for 24 h on 12-03 - the chain replaces the clock)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Self-chain: sleep 25 min, then re-dispatch this workflow. The concurrency group keeps one chain
+          # (a newer pending run replaces the older one). The cron marks only resurrect a dead chain.
+          sleep 1500
+          gh workflow run amazon_dispatch.yml --ref "${GITHUB_REF_NAME}" || echo "re-dispatch failed - a cron tick will resurrect the chain"
