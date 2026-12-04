@@ -7,6 +7,10 @@ run-name: ${{ inputs.source == 'plan' && 'Amazon Sync (Keepa) · plan' || 'Amazo
 # eBay rows are. LAUNCHED BY THE AMAZON DISPATCHER (amazon_dispatch.yml), not by a clock: every hour it reads the number of Amazon
 # products, this key's Keepa budget and the time since the last sync, and starts a run when one is due with a batch size that fits
 # (inputs max_products / source; amazon_plan.py has the rule). A hand run from the dashboard works as before.
+permissions:
+  actions: write   # the end-of-run drift sweep dispatches audit_price_drift.yml
+  contents: read
+
 on:
   workflow_dispatch:
     inputs:
@@ -114,3 +118,12 @@ jobs:
           SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
           ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
         run: python generate_xml.py
+
+      - name: Sweep drifted prices onto OnBuy (push-lane safety net, added 2026-12-04 after the YRA stale-price order)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The sync's own push budget (~200 rows/run) can lag the sheet by days; the batch sweep closes the gap
+          # within the same cycle. It queues in the onbuy-api group right behind this run.
+          gh workflow run audit_price_drift.yml -f fix=yes --ref "${GITHUB_REF_NAME}" || echo "sweep dispatch failed - the nightly reconcile still covers it"
