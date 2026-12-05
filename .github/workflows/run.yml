@@ -160,4 +160,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh workflow run audit_price_drift.yml -f fix=yes --ref "${GITHUB_REF_NAME}" || echo "sweep dispatch failed - the Amazon-sync sweep or the nightly covers it"
+          queued=$(gh run list --status queued --limit 10 --json databaseId -q 'length' || echo 0)
+          if [ "${queued:-0}" -gt 0 ]; then
+            echo "a run is already queued for the OnBuy slot - skipping the sweep so it is not bumped (that run sweeps when it finishes)"
+          else
+            gh workflow run audit_price_drift.yml -f fix=yes --ref "${GITHUB_REF_NAME}" || echo "sweep dispatch failed - the Amazon-sync sweep or the nightly covers it"
+          fi
