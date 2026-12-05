@@ -126,4 +126,9 @@ jobs:
         run: |
           # The sync's own push budget (~200 rows/run) can lag the sheet by days; the batch sweep closes the gap
           # within the same cycle. It queues in the onbuy-api group right behind this run.
-          gh workflow run audit_price_drift.yml -f fix=yes --ref "${GITHUB_REF_NAME}" || echo "sweep dispatch failed - the nightly reconcile still covers it"
+          queued=$(gh run list --status queued --limit 10 --json databaseId -q 'length' || echo 0)
+          if [ "${queued:-0}" -gt 0 ]; then
+            echo "a run is already queued for the OnBuy slot - skipping the sweep so it is not bumped (that run sweeps when it finishes)"
+          else
+            gh workflow run audit_price_drift.yml -f fix=yes --ref "${GITHUB_REF_NAME}" || echo "sweep dispatch failed - the nightly reconcile still covers it"
+          fi
