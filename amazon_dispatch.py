@@ -49,6 +49,24 @@ def recent_runs(repo):
             for x in resp.json().get("workflow_runs", [])]
 
 
+def queued_other(repo):
+    """The file name of a queued/pending workflow other than the Amazon sync or this dispatcher (None when the slot is clear).
+    Launching over one knocks it out of the onbuy-api pending slot: the eBay sync, a sweep or a backfill starves when a launch
+    lands just as the slot frees (Kidoomi 2026-12-05..07: five eBay syncs in a row were cancelled that way)."""
+    names = []
+    for status in ("queued", "pending"):
+        try:
+            resp = gh("GET", f"/repos/{repo}/actions/runs", params={"status": status, "per_page": 30})
+            resp.raise_for_status()
+            names += [os.path.basename(str(x.get("path") or "")) for x in resp.json().get("workflow_runs", [])]
+        except Exception:                                           # noqa: BLE001 - an unreadable queue must never stop the syncs
+            continue
+    for name in names:
+        if name and name not in (WORKFLOW, "amazon_dispatch.yml"):
+            return name
+    return None
+
+
 def count_products():
     """Amazon-tab rows the sync can work on: a SKU and an Amazon link (rows waiting for either are left out, exactly as the sync leaves them)."""
     import gspread
@@ -151,6 +169,10 @@ def main():
     now = time.time()
     elapsed = None if last is None else (now - last["ts"]) / 3600.0
     size = amazon_plan.catch_up_slice(info, elapsed, env_num("AMAZON_RUN_SLICE_MAX", amazon_plan.SLICE_MAX, int)) if info.get("slice") else None
+    if due and not force:
+        other = queued_other(repo)
+        if other:
+            due, reason = False, f"{other} is waiting for the OnBuy slot - yielding this tick so the launch does not bump it"
     launched = False
     if due:
         launched, status = launch(repo, size)

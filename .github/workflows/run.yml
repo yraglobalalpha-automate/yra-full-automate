@@ -160,7 +160,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          queued=$(gh run list --status queued --limit 10 --json databaseId -q 'length' || echo 0)
+          queued=$(gh run list --limit 15 --json status,workflowName -q '[.[] | select((.status=="queued" or .status=="pending") and ((.workflowName // "") | contains("Dispatcher") | not))] | length' || echo 0)
           if [ "${queued:-0}" -gt 0 ]; then
             echo "a run is already queued for the OnBuy slot - skipping the sweep so it is not bumped (that run sweeps when it finishes)"
           else
