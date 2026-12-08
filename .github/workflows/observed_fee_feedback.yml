@@ -23,6 +23,10 @@ on:
         description: "Limit to these SKUs (comma-separated; empty = every ordered SKU)"
         required: false
         default: ""
+      apply_lower:
+        description: "yes = ALSO lower Fee % where OnBuy charges less than the tier (prices follow down; typed cells kept)"
+        required: false
+        default: ""
 
   # Weekly auto-apply (2026-12-08, user: a 7%-tier YRA row was billed 15% - 'fix it for all stores'):
   # orders are the ground truth, so the overrides ride in on a Monday schedule with a 60-day window.
@@ -51,6 +55,7 @@ jobs:
           DAYS: ${{ inputs.days || '60' }}
           MAX_PAGES: ${{ inputs.max_pages || '30' }}
           ONLY_SKUS: ${{ inputs.only_skus }}
+          APPLY_LOWER: ${{ inputs.apply_lower }}
           FEE_MODE: category
           SHEET_NAME: YRA_Full_Feed_Master
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}

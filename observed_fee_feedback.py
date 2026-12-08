@@ -38,6 +38,10 @@ MAX_PAGES = int(os.getenv("MAX_PAGES") or "30")
 SHEET_NAME = os.getenv("SHEET_NAME") or "__SHEET__"
 ONLY = {s.strip() for s in (os.getenv("ONLY_SKUS") or "").split(",") if s.strip()}
 MIN_ORDERS = int(os.getenv("MIN_ORDERS") or "1")
+# APPLY_LOWER (2026-12-08, user: "Lower the 13 over-charged YRA rows too"): also write the rows OnBuy charges LESS
+# than the sheet's tier - Fee % falls to the observed rate and the price follows it down on the row's next sync visit
+# (decide_price's "follows" path). Off by default and off on the weekly schedule; a typed Fee % is never overwritten.
+APPLY_LOWER = (os.getenv("APPLY_LOWER") or "").strip().lower() in ("1", "yes", "true")
 TOLERANCE = 0.6
 CANCELLED = ("Cancelled by Seller", "Cancelled by Customer", "Refunded")
 BACKUP_HEADER = ["SKU", "Tab", "Row", "Old Fee %", "New Fee %", "Observed ex-VAT %", "Orders", "Category", "Written at (UTC)"]
@@ -194,7 +198,7 @@ def main():
     rows = read_sheet(book)
     print(f"{'APPLY' if APPLY else 'DRY RUN'} | {DAYS} days | SKUs with usable orders: {len(orders)} | sheet rows: {len(rows)}")
 
-    plan, over, tiered, no_tier, already, ok, not_in_sheet = [], [], [], [], [], 0, 0
+    plan, lower_plan, over, tiered, no_tier, already, ok, not_in_sheet = [], [], [], [], [], [], 0, 0
     extra_paid = 0.0
     for k, obs in sorted(orders.items()):
         if ONLY and k not in {key(s) for s in ONLY}:
@@ -229,7 +233,14 @@ def main():
             else:
                 plan.append(rec)
         elif diff < -TOLERANCE:
-            over.append(rec)
+            cur = num(row["fee_cell"])
+            target = pricing.effective_rate(obs_r)
+            tier_auto = pricing.effective_rate(rule.lower_pct) if rule.lower_pct is not None else None
+            rec["target"] = f"{target:.2f}"
+            if APPLY_LOWER and (cur is None or (cur > target + 0.05 and tier_auto is not None and abs(cur - tier_auto) <= 0.05)):
+                lower_plan.append(rec)
+            else:
+                over.append(rec)
         else:
             ok += 1
 
@@ -244,6 +255,10 @@ def main():
     for rec in sorted(plan, key=lambda x: -x.get("extra", 0))[:150]:
         print(line(rec))
     print(f"   extra commission already paid on the kept orders of these SKUs: GBP {extra_paid:.2f} ex VAT (GBP {extra_paid * 1.2:.2f} inc VAT)")
+    if lower_plan:
+        print(f"\nOVER-CHARGED, LOWERING (apply_lower): {len(lower_plan)} row(s) - Fee % falls to the observed rate, the price follows on the row's next visit")
+        for rec in lower_plan[:40]:
+            print(line(rec))
     if over:
         print(f"\nOVER-CHARGED by the sheet - OnBuy takes less than the tier (prices could be lower; nothing written): {len(over)} row(s)")
         for rec in over[:40]:
@@ -258,6 +273,7 @@ def main():
             print(line(rec, arrow=False))
     print(f"\nrows matching their tier: {ok} | ordered SKUs not in the sheet (team / legacy listings): {not_in_sheet}")
 
+    plan = plan + lower_plan
     if not plan:
         print("nothing to write")
         return
