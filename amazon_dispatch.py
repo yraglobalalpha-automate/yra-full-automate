@@ -53,16 +53,20 @@ def queued_other(repo):
     """The file name of a queued/pending workflow other than the Amazon sync or this dispatcher (None when the slot is clear).
     Launching over one knocks it out of the onbuy-api pending slot: the eBay sync, a sweep or a backfill starves when a launch
     lands just as the slot frees (Kidoomi 2026-12-05..07: five eBay syncs in a row were cancelled that way)."""
-    names = []
+    entries = []
     for status in ("queued", "pending"):
         try:
             resp = gh("GET", f"/repos/{repo}/actions/runs", params={"status": status, "per_page": 30})
             resp.raise_for_status()
-            names += [os.path.basename(str(x.get("path") or "")) for x in resp.json().get("workflow_runs", [])]
+            entries += [(os.path.basename(str(x.get("path") or "")), str(x.get("created_at") or ""))
+                        for x in resp.json().get("workflow_runs", [])]
         except Exception:                                           # noqa: BLE001 - an unreadable queue must never stop the syncs
             continue
-    for name in names:
-        if name and name not in (WORKFLOW, "amazon_dispatch.yml"):
+    # A run stuck queued for hours is a GitHub zombie, not a live queue entrant - it never takes the onbuy-api slot,
+    # so it must not make the dispatcher yield (Ardwick 2026-12-08: two zombies from Oct/Nov starved the Amazon lane ~13 h).
+    fresh_after = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 2 * 3600))
+    for name, created in entries:
+        if name and name not in (WORKFLOW, "amazon_dispatch.yml") and created >= fresh_after:
             return name
     return None
 
