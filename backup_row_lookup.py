@@ -27,14 +27,20 @@ def main():
     header = [str(h).strip() for h in values[0]]
     ix = {h: i for i, h in enumerate(header)}
     sku_col = ix.get("bk_SKU")
+    show = SHOW
+    if sku_col is None and "SKU" in ix:
+        # A live product tab, not a backup tab: same columns without the bk_ prefix.
+        sku_col = ix["SKU"]
+        show = [h[3:] for h in SHOW if h.startswith("bk_") and h[3:] in ix] + ["Profit %", "Fee %", "Cost Price Source"]
+        show = [h for h in show if h in ix]
     print(f"backup tab {BACKUP_TAB!r}: {len(values) - 1} row(s); looking for {len(WANT)} SKU(s)")
     found = 0
-    for r in values[1:]:
+    for n, r in enumerate(values[1:], start=2):
         sku = str(r[sku_col]).replace(",", "").strip() if sku_col is not None and sku_col < len(r) else ""
         if sku in WANT:
             found += 1
-            print("---- BACKUP ROW")
-            for h in SHOW:
+            print(f"---- ROW {n}")
+            for h in show:
                 if h in ix and ix[h] < len(r):
                     print(f"  {h[3:] if h.startswith('bk_') and h not in ('bk_removed_utc', 'bk_tab', 'bk_row', 'bk_reason') else h}: {str(r[ix[h]])[:160]}")
     print(f"found {found} of {len(WANT)}")
