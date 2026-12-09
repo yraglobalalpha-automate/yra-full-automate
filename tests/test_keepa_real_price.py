@@ -114,7 +114,8 @@ def test_a_buy_box_that_is_itself_an_error_price_is_still_held(keepa):
 def test_a_buy_box_that_cannot_be_bought_leaves_the_row_held(keepa, bad):
     client, _fake = keepa({"B0PHANTOM01": phantom()}, {"B0PHANTOM01": phantom(**dict(BUY_BOX, **bad))})
     available, data = kc.normalize_product(run(client, ["B0PHANTOM01"])["B0PHANTOM01"])
-    assert available is False and data["amazon_availability"] == "Unknown (Amazon's own offer only)"
+    # 2026-12-09: the page-OOS hold names the real state - no buyable Buy Box = the page shows "Temporarily out of stock"
+    assert available is False and data["amazon_availability"] == "No buyable Buy Box (page temporarily out of stock - held at 0)"
 
 
 def test_a_failed_second_request_keeps_the_first_answers_and_never_raises(keepa):

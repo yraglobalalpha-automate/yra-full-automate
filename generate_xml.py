@@ -2335,6 +2335,9 @@ def main():
         if not amazon_fetch_failed:
             # the real-price lookup (keepa_client.real_price_pass): the few products whose cheapest-offer price the Keepa guards refuse get a second look with the Buy Box
             amazon_products.update(keepa.real_price_pass(amazon_products))
+            # the page-OOS lookup (keepa_client.buybox_pass): third-party-sourced products get the Buy Box detail, so a page that
+            # shows "Temporarily out of stock" (no buyable Buy Box) zeroes the row instead of riding an unbuyable offer (2026-12-09)
+            amazon_products.update(keepa.buybox_pass(amazon_products))
         if KEEPA_PREFETCH_ONLY:
             if amazon_fetch_failed:
                 logger.error("Keepa prefetch failed - nothing cached; the sync job will fetch live")

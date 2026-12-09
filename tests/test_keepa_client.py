@@ -92,7 +92,9 @@ def test_buybox_used_only_when_enabled_and_shippable():
     price, seller, _a, reason = kc.choose_offer(p, use_buybox=True)
     assert (price, seller, reason) == (2948, "3rd party (Buy Box)", "buybox")
     stats["buyBoxAvailabilityMessage"] = "BACKORDER_NO_ETA"
-    assert kc.choose_offer(_product(availabilityAmazon=-1, stats=stats), use_buybox=True)[3] == "new"
+    # 2026-12-09: with the Buy Box detail in hand, a page without a buyable Buy Box shows "Temporarily out of
+    # stock" - the row is held at 0 instead of riding the third-party "lowest New" offer.
+    assert kc.choose_offer(_product(availabilityAmazon=-1, stats=stats), use_buybox=True)[3] == "no-buybox"
 
 
 def test_normalize_gives_the_row_loop_shape():
