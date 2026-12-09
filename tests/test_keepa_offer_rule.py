@@ -39,3 +39,40 @@ def test_the_env_switch_is_off_unless_set():
     assert kc.OWN_OFFER_ONLY is False
     p = product(new=3299, avail=-1)
     assert kc.choose_offer(p, use_buybox=False)[3] == "new"
+
+
+def test_page_temp_oos_without_a_buyable_buy_box_is_out_of_stock(monkeypatch):
+    """2026-12-09 (user: "I just want the temporarily out of stock ones to be out of stock immediately"):
+    Buy Box detail in hand + no buyable Buy Box = the page shows "Temporarily out of stock" -> held at 0,
+    even when Keepa still lists a third-party "lowest New" offer. AMAZON_PAGE_OOS_HOLD=0 restores the old rule."""
+    p = product(new=3299, avail=-1, buyBoxPrice=-1)
+    price, seller, availability, reason = kc.choose_offer(p, use_buybox=True, own_only=False)
+    assert price == -1 and reason == "no-buybox"
+    assert "temporarily out of stock" in availability.lower()
+    monkeypatch.setattr(kc, "PAGE_OOS_HOLD", False)
+    assert kc.choose_offer(p, use_buybox=True, own_only=False)[3] == "new"
+
+
+def test_a_buy_box_product_fetched_by_the_pass_is_read_with_the_detail():
+    stats = dict(buyBoxPrice=2900, buyBoxIsShippable=True, buyBoxIsAmazon=False, buyBoxAvailabilityMessage="IN_STOCK")
+    p = product(new=3299, avail=-1, **stats)
+    p["_bb_pass"] = True
+    assert kc.choose_offer(p)[3] == "buybox"
+
+
+def test_buybox_pass_flags_only_third_party_sourced_products(monkeypatch):
+    client = kc.KeepaClient("k", use_buybox=False)
+    third = product(new=3299, avail=-1)
+    own = product(amazon=4599, new=3299, avail=0)
+    seen = {}
+
+    def fake(self, chunk, buybox):
+        seen["chunk"], seen["buybox"] = list(chunk), buybox
+        return {a: dict(third) for a in chunk}
+
+    monkeypatch.setattr(kc.KeepaClient, "_fetch_chunk", fake)
+    found = client.buybox_pass({"B0THIRD0001": third, "B0AMAZON001": own})
+    assert list(found) == ["B0THIRD0001"] and seen["buybox"] is True
+    assert found["B0THIRD0001"]["_bb_pass"] is True
+    # a client that already asks for the Buy Box needs no second pass
+    assert kc.KeepaClient("k", use_buybox=True).buybox_pass({"B0THIRD0001": third}) == {}

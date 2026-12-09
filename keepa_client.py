@@ -49,6 +49,13 @@ OWN_OFFER_ONLY = (os.getenv("AMAZON_OWN_OFFER_ONLY") or "").strip().lower() in (
 # ship now, and overselling is the costlier mistake. AMAZON_TEMP_OOS_HOLD=0 restores the old rule (a third-party offer
 # keeps the row live). A product with NO Amazon offer at all (-1) is untouched: third-party sourcing stays as it was.
 TEMP_OOS_HOLD = (os.getenv("AMAZON_TEMP_OOS_HOLD") or "1").strip().lower() not in ("0", "no", "false", "off")
+# 2026-12-09 (user: "I just want the temporarily out of stock ones to be out of stock immediately"). When the Buy Box
+# detail is in hand and NO seller holds a buyable Buy Box - the state Amazon's page shows as "Temporarily out of stock" -
+# the row reads as out of stock even when Keepa still lists a third-party "lowest New" offer: that offer is not what the
+# page sells right now. Products that would be sourced from such an offer get the Buy Box detail through buybox_pass
+# (+2 tokens each, capped by KEEPA_BUYBOX_PASS_MAX). AMAZON_PAGE_OOS_HOLD=0 restores the old rule.
+PAGE_OOS_HOLD = (os.getenv("AMAZON_PAGE_OOS_HOLD") or "1").strip().lower() not in ("0", "no", "false", "off")
+BUYBOX_PASS_MAX = int(os.getenv("KEEPA_BUYBOX_PASS_MAX") or "800")
 MAX_WAIT_FOR_TOKENS = int(os.getenv("KEEPA_MAX_WAIT_SECONDS") or "600")
 # Keepa's "update" parameter: refresh the product from Amazon if its copy is
 # older than this many hours. The documented default (1) still handed the
@@ -237,7 +244,7 @@ def choose_offer(product, use_buybox=None, own_only=None):
     the costlier mistake, the same rule the eBay fetch applies.
     """
     if use_buybox is None:
-        use_buybox = USE_BUYBOX or bool(product.get("_real_price"))       # a product the real-price lookup fetched with the Buy Box detail is read with it
+        use_buybox = USE_BUYBOX or bool(product.get("_real_price")) or bool(product.get("_bb_pass"))       # a product fetched with the Buy Box detail is read with it
     own_only = OWN_OFFER_ONLY if own_only is None else own_only
     ptype = product.get("productType")
     if ptype == 4:
@@ -270,6 +277,10 @@ def choose_offer(product, use_buybox=None, own_only=None):
             price = bb_price + (ship if isinstance(ship, int) and ship > 0 else 0)
             seller = "Amazon" if stats.get("buyBoxIsAmazon") else "3rd party (Buy Box)"
             return price, seller, "In stock (Buy Box)", "buybox"
+        if PAGE_OOS_HOLD and not bb_ok:
+            # No one holds a buyable Buy Box: Amazon's page shows "Temporarily out of stock". A third-party
+            # "lowest New" offer in the stats is not what the page sells - held at 0 (2026-12-09).
+            return -1, "", "No buyable Buy Box (page temporarily out of stock - held at 0)", "no-buybox"
     else:
         bb_ok = False
 
@@ -520,6 +531,32 @@ class KeepaClient:
             logger.warning("Keepa real-price lookup stopped (%s) - the products not looked up stay held", exc)
         REAL_PRICE_LOOKED_UP += len(found)
         logger.info("Keepa real-price lookup: %d product(s) flagged, %d looked up with the Buy Box detail", total, len(found))
+        return found
+
+    def buybox_pass(self, products):
+        """The page-OOS lookup (2026-12-09): products that would be sourced from a third-party "lowest New" offer get a
+        second request WITH the Buy Box detail (+2 tokens each, capped), so a page that really shows "Temporarily out
+        of stock" (no buyable Buy Box) reads as out of stock instead of riding an offer the page does not sell.
+        Never raises: any trouble keeps the first answers (those rows then keep the old third-party rule)."""
+        if not PAGE_OOS_HOLD or self.use_buybox:
+            return {}
+        flagged = [asin for asin, product in products.items()
+                   if not product.get("_real_price") and not product.get("_bb_pass")
+                   and choose_offer(product, use_buybox=False)[3] == "new"]
+        if not flagged:
+            return {}
+        if len(flagged) > BUYBOX_PASS_MAX:
+            logger.warning("Keepa Buy Box pass: %d product(s) flagged, only the first %d are looked up this run (KEEPA_BUYBOX_PASS_MAX) - the others keep the old rule", len(flagged), BUYBOX_PASS_MAX)
+            flagged = flagged[:BUYBOX_PASS_MAX]
+        found = {}
+        try:
+            for start in range(0, len(flagged), BATCH):
+                for asin, product in self._fetch_chunk(flagged[start:start + BATCH], True).items():
+                    product["_bb_pass"] = True
+                    found[asin] = product
+        except (TransientError, PermanentError) as exc:
+            logger.warning("Keepa Buy Box pass stopped (%s) - the products not looked up keep the first answer", exc)
+        logger.info("Keepa Buy Box pass: %d third-party-sourced product(s), %d looked up with the Buy Box detail", len(flagged), len(found))
         return found
 
     def _wait_for_tokens(self, needed):
