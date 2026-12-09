@@ -1,0 +1,40 @@
+name: Clear Profit Overrides (dry run / apply)
+
+# Lists (dry run) or clears accidental per-row Profit % overrides so the
+# PROFIT_SCHEDULE prices those rows again. Backup tab first on apply.
+# Sheet-only: outside the onbuy-api group.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tab:
+        description: "Worksheet (default Amazon)"
+        required: false
+        default: "Amazon"
+      apply:
+        description: "yes = backup then clear the cells (default dry run)"
+        required: false
+        default: ""
+      only_fractional:
+        description: "yes (default) = clear only values with decimals; whole numbers are listed and kept"
+        required: false
+        default: "yes"
+
+jobs:
+  clear:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Clear overrides
+        env:
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          TAB: ${{ inputs.tab }}
+          APPLY: ${{ inputs.apply }}
+          ONLY_FRACTIONAL: ${{ inputs.only_fractional }}
+        run: python clear_profit_overrides.py
