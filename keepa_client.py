@@ -62,7 +62,9 @@ BUYBOX_PASS_MAX = int(os.getenv("KEEPA_BUYBOX_PASS_MAX") or "800")
 # Amazon- or Buy-Box-sourced row whose page quantity is known and under N reads as out of stock; the
 # product fetch then carries Keepa's stock data (+1 token per product, probed 2026-12-10).
 MIN_STOCK = int(os.getenv("AMAZON_MIN_STOCK") or "0")
-MAX_WAIT_FOR_TOKENS = int(os.getenv("KEEPA_MAX_WAIT_SECONDS") or "600")
+# 1800 (2026-12-10): the Buy Box detail tripled the token cost per product; a drained bucket needs
+# ~16 min to cover one 100-product batch, and the old 600s cap made whole syncs fail on retries.
+MAX_WAIT_FOR_TOKENS = int(os.getenv("KEEPA_MAX_WAIT_SECONDS") or "1800")
 # Keepa's "update" parameter: refresh the product from Amazon if its copy is
 # older than this many hours. The documented default (1) still handed the
 # first probe a 22-hour-old product (2026-09-09), so the default here is 0 =
