@@ -127,9 +127,13 @@ def main():
     if dynamic:
         try:
             tokens = keepa_tokens_per_day()
+            # With KEEPA_BUYBOX on, every product request carries the Buy Box detail (+2 tokens) - budget for it,
+            # or the syncs starve mid-run (the 12-09/12-10 page-OOS pass ran out of tokens on every store).
+            buybox_on = (os.getenv("KEEPA_BUYBOX") or "").strip().lower() in ("1", "yes", "true")
             info = amazon_plan.plan(
                 count_products(), tokens or 28800, env_num("KEEPA_KEY_STORES", 2, int),
                 env_num("AMAZON_MAX_CYCLES_PER_DAY", amazon_plan.CYCLES_MAX), env_num("AMAZON_RUN_SLICE_MAX", amazon_plan.SLICE_MAX, int),
+                tokens_per_product=amazon_plan.TOKENS_PER_PRODUCT + (2.0 if buybox_on else 0.0),
                 utilization=env_num("KEEPA_UTILIZATION_PERCENT", amazon_plan.UTILIZATION * 100.0) / 100.0)
             if not tokens:
                 note = "Keepa refill unreadable - assumed 20 a minute"
