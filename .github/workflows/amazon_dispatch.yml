@@ -58,6 +58,8 @@ jobs:
           KEEPA_MATE_REPOS: ${{ vars.KEEPA_MATE_REPOS }}
           AMAZON_DISPATCH_DELAY_S: ${{ vars.AMAZON_DISPATCH_DELAY_S }}
           AMAZON_KEY_WAIT_MIN: ${{ vars.AMAZON_KEY_WAIT_MIN }}
+          KEEPA_BUYBOX: ${{ vars.KEEPA_BUYBOX }}
+          AMAZON_MIN_STOCK: ${{ vars.AMAZON_MIN_STOCK }}
         run: python -u amazon_dispatch.py
 
       - name: Keep the chain alive (GitHub dropped ALL hourly cron ticks for 24 h on 12-03 - the chain replaces the clock)
