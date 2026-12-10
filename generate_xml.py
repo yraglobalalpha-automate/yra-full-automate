@@ -1242,6 +1242,11 @@ def get_ebay_data(url, token):
                 stock = est.get("estimatedAvailabilityThreshold") or 0
     if not stock or stock <= 0:
         stock = 5
+    # LISTING_STOCK_CAP (user 2026-12-10, all stores): cap what OnBuy can sell between two checks -
+    # a source that dies in the blind window can then take at most this many orders. 0 = off.
+    stock_cap = int(os.getenv("LISTING_STOCK_CAP") or "0")
+    if stock_cap > 0:
+        stock = min(stock, stock_cap)
 
     html_description = sanitize_description(data.get("description", ""))
 
