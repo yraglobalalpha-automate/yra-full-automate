@@ -31,6 +31,7 @@ jobs:
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           KEEPA_API_KEY: ${{ secrets.KEEPA_API_KEY }}
           KEEPA_BUYBOX: ${{ vars.KEEPA_BUYBOX }}
+          AMAZON_MIN_STOCK: ${{ vars.AMAZON_MIN_STOCK }}
           AMAZON_OWN_OFFER_ONLY: ${{ vars.AMAZON_OWN_OFFER_ONLY }}
           KEEPA_REGULAR_PRICE: ${{ vars.KEEPA_REGULAR_PRICE }}
           KEEPA_DROP_HOLD_PERCENT: ${{ vars.KEEPA_DROP_HOLD_PERCENT }}

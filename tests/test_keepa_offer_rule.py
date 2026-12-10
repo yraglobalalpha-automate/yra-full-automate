@@ -76,3 +76,33 @@ def test_buybox_pass_flags_only_third_party_sourced_products(monkeypatch):
     assert found["B0THIRD0001"]["_bb_pass"] is True
     # a client that already asks for the Buy Box needs no second pass
     assert kc.KeepaClient("k", use_buybox=True).buybox_pass({"B0THIRD0001": third}) == {}
+
+def test_low_page_stock_is_out_of_stock_when_the_minimum_is_set(monkeypatch):
+    """2026-12-10 (user: "Apply minimum stock limit 5 on GTV Amazon, else out of stock if less than
+    that"): a Buy Box with fewer units left than AMAZON_MIN_STOCK reads as out of stock; a page with
+    an unknown quantity, or at least the minimum, is untouched."""
+    monkeypatch.setattr(kc, "MIN_STOCK", 5)
+    stats = dict(buyBoxPrice=3999, buyBoxIsShippable=True, buyBoxIsAmazon=False,
+                 buyBoxAvailabilityMessage="IN_STOCK", stockBuyBox=2)
+    price, seller, availability, reason = kc.choose_offer(product(new=3999, avail=-1, **stats), use_buybox=True)
+    assert price == -1 and seller == "" and reason == "low-stock"
+    assert "Only 2 left" in availability and "minimum of 5" in availability
+    stats["stockBuyBox"] = 5
+    assert kc.choose_offer(product(new=3999, avail=-1, **stats), use_buybox=True)[3] == "buybox"
+    del stats["stockBuyBox"]
+    assert kc.choose_offer(product(new=3999, avail=-1, **stats), use_buybox=True)[3] == "buybox"
+
+
+def test_low_page_stock_holds_amazons_own_offer_only_when_amazon_holds_the_box(monkeypatch):
+    monkeypatch.setattr(kc, "MIN_STOCK", 5)
+    own = product(amazon=4599, avail=0, buyBoxIsAmazon=True, stockBuyBox=1)
+    assert kc.choose_offer(own, use_buybox=False)[3] == "low-stock"
+    someone_elses_box = product(amazon=4599, avail=0, buyBoxIsAmazon=False, stockBuyBox=1)
+    assert kc.choose_offer(someone_elses_box, use_buybox=False)[3] == "amazon"
+
+
+def test_the_minimum_stock_switch_is_off_unless_set():
+    assert kc.MIN_STOCK == 0
+    stats = dict(buyBoxPrice=3999, buyBoxIsShippable=True, buyBoxIsAmazon=False,
+                 buyBoxAvailabilityMessage="IN_STOCK", stockBuyBox=1)
+    assert kc.choose_offer(product(new=3999, avail=-1, **stats), use_buybox=True)[3] == "buybox"

@@ -56,6 +56,12 @@ TEMP_OOS_HOLD = (os.getenv("AMAZON_TEMP_OOS_HOLD") or "1").strip().lower() not i
 # (+2 tokens each, capped by KEEPA_BUYBOX_PASS_MAX). AMAZON_PAGE_OOS_HOLD=0 restores the old rule.
 PAGE_OOS_HOLD = (os.getenv("AMAZON_PAGE_OOS_HOLD") or "1").strip().lower() not in ("0", "no", "false", "off")
 BUYBOX_PASS_MAX = int(os.getenv("KEEPA_BUYBOX_PASS_MAX") or "800")
+
+# 2026-12-10 (user): "minimum stock limit 5" - a page selling its last units ("Only N left in stock",
+# Keepa stats.stockBuyBox) can oversell a 5-stock OnBuy listing. With AMAZON_MIN_STOCK=N (0 = off) an
+# Amazon- or Buy-Box-sourced row whose page quantity is known and under N reads as out of stock; the
+# product fetch then carries Keepa's stock data (+1 token per product, probed 2026-12-10).
+MIN_STOCK = int(os.getenv("AMAZON_MIN_STOCK") or "0")
 MAX_WAIT_FOR_TOKENS = int(os.getenv("KEEPA_MAX_WAIT_SECONDS") or "600")
 # Keepa's "update" parameter: refresh the product from Amazon if its copy is
 # older than this many hours. The documented default (1) still handed the
@@ -233,6 +239,17 @@ def _third_party_price(current):
     return min(prices) if prices else -1
 
 
+def _low_stock(stats, applies):
+    """The held tuple when the Buy Box quantity is known and under AMAZON_MIN_STOCK, else None.
+    An unknown or absent quantity never holds a row - only a page really showing "Only N left"."""
+    if MIN_STOCK <= 0 or not applies:
+        return None
+    qty = stats.get("stockBuyBox")
+    if isinstance(qty, int) and 0 < qty < MIN_STOCK:
+        return -1, "", f"Only {qty} left on the page (under the minimum of {MIN_STOCK}) - held at 0", "low-stock"
+    return None
+
+
 def choose_offer(product, use_buybox=None, own_only=None):
     """(price_pence, seller, availability_text, reason) for the offer we would
     actually buy from; price -1 when nothing is buyable right now.
@@ -260,6 +277,10 @@ def choose_offer(product, use_buybox=None, own_only=None):
 
     amazon_price = _price(current, IDX_AMAZON)
     if avail == 0 and amazon_price > 0:
+        # stockBuyBox is the Buy Box offer's quantity, so it speaks for Amazon's offer only when Amazon holds the box.
+        held = _low_stock(stats, stats.get("buyBoxIsAmazon"))
+        if held:
+            return held
         return amazon_price, "Amazon", AVAILABILITY_TEXT[0], "amazon"
 
     if use_buybox:
@@ -276,6 +297,9 @@ def choose_offer(product, use_buybox=None, own_only=None):
             ship = stats.get("buyBoxShipping")
             price = bb_price + (ship if isinstance(ship, int) and ship > 0 else 0)
             seller = "Amazon" if stats.get("buyBoxIsAmazon") else "3rd party (Buy Box)"
+            held = _low_stock(stats, True)
+            if held:
+                return held
             return price, seller, "In stock (Buy Box)", "buybox"
         if PAGE_OOS_HOLD and not bb_ok:
             # No one holds a buyable Buy Box: Amazon's page shows "Temporarily out of stock". A third-party
@@ -497,6 +521,8 @@ class KeepaClient:
         }
         if buybox:
             params["buybox"] = 1
+        if MIN_STOCK > 0:
+            params["stock"] = 1
         if UPDATE_HOURS:
             params["update"] = int(UPDATE_HOURS)
         body = self._request("product", params)
