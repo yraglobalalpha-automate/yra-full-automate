@@ -41,3 +41,5 @@
 # 2026-12-05 the nightly found these listings showing ANOTHER product - zeroed and frozen automatically; release only after the page or the row is fixed
 # 2026-12-08 the nightly found these listings showing ANOTHER product - zeroed and frozen automatically; release only after the page or the row is fixed
 # 2026-12-10 the nightly found these listings showing ANOTHER product - zeroed and frozen automatically; release only after the page or the row is fixed
+# 2026-12-11 the nightly found these listings showing ANOTHER product - zeroed and frozen automatically; release only after the page or the row is fixed
+668242004776  # Amazon row 621: row = Comfytemp Cordless Electric Heated Back Massa | page = Comfytemp Cordless Heat Pad with Massager for
