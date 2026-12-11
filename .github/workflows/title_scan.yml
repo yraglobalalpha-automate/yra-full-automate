@@ -1,0 +1,38 @@
+name: Title keyword scan (read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      keywords:
+        description: "Title keywords separated by | (case-insensitive substring)"
+        required: true
+      tabs:
+        description: "Tabs separated by | (empty = product tab + Amazon + Germany)"
+        required: false
+        default: ""
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Scan titles
+        env:
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          SHEET_NAME: ${{ vars.SHEET_NAME }}
+          KEYWORDS: ${{ inputs.keywords }}
+          TABS: ${{ inputs.tabs }}
+        run: python title_scan.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: title-scan
+          path: |
+            title_skus.txt
+            title_rows.csv
