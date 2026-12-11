@@ -7,9 +7,12 @@ substring), plus the row's Status and Sync Status, and writes title_skus.txt
 (one SKU per line) and title_rows.csv as artifacts for the removal step.
 Prints no cost cell and no supplier link (the Actions log is public).
 
-Env: SHEET_NAME, KEYWORDS (separated by |), TABS (optional, separated by |;
-empty = product tab + Amazon + Germany when present), SHOW (max rows printed
-per tab, default 400).
+Env: SHEET_NAME, KEYWORDS (separated by |), CATEGORIES (optional, separated
+by |: a numeric Category ID matched exactly, anything else matched as a
+case-insensitive substring of the Category / OnBuy Category Path cells - a
+row matches on title OR category), TABS (optional, separated by |; empty =
+product tab + Amazon + Germany when present), SHOW (max rows printed per
+tab, default 400).
 """
 import csv
 import json
@@ -23,14 +26,17 @@ from retry_utils import with_retry
 
 SHEET_NAME = os.getenv("SHEET_NAME") or "YRA_Full_Feed_Master"
 KEYWORDS = [k.strip().lower() for k in (os.getenv("KEYWORDS") or "").split("|") if k.strip()]
+CATEGORIES = [c.strip().lower() for c in (os.getenv("CATEGORIES") or "").split("|") if c.strip()]
+CAT_IDS = {c for c in CATEGORIES if c.isdigit()}
+CAT_SUBS = [c for c in CATEGORIES if not c.isdigit()]
 TABS = [t.strip() for t in (os.getenv("TABS") or "").split("|") if t.strip()]
 SHOW = int(os.getenv("SHOW") or "400")
 EXTRA_TABS = ("Germany",)
 
 
 def main():
-    if not KEYWORDS:
-        raise SystemExit("KEYWORDS is empty - nothing to scan for")
+    if not KEYWORDS and not CATEGORIES:
+        raise SystemExit("KEYWORDS and CATEGORIES are both empty - nothing to scan for")
     creds = ServiceAccountCredentials.from_json_keyfile_dict(
         json.loads(os.environ["GOOGLE_CREDENTIALS"]),
         ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"])
@@ -44,7 +50,7 @@ def main():
                 tabs.append(book.worksheet(name))
             except Exception as exc:  # noqa: BLE001 - a book without that tab
                 print(f"(no {name} tab: {str(exc)[:80]})")
-    print(f"keywords: {', '.join(KEYWORDS)} | tabs: {', '.join(t.title for t in tabs)}")
+    print(f"keywords: {', '.join(KEYWORDS) or '(none)'} | categories: {', '.join(CATEGORIES) or '(none)'} | tabs: {', '.join(t.title for t in tabs)}")
 
     hits = []
     for ws in tabs:
@@ -55,13 +61,22 @@ def main():
             title = str(row.get("Title") or "")
             low = title.lower()
             kw = next((k for k in KEYWORDS if k in low), "")
+            cat_id = str(row.get("Category ID") or "").strip()
+            cat_text = (str(row.get("Category") or "") + " | " + str(row.get("OnBuy Category Path") or "")).strip(" |")
             if not kw:
-                continue
+                if cat_id in CAT_IDS:
+                    kw = f"cat:{cat_id}"
+                else:
+                    cl = cat_text.lower()
+                    sub = next((c for c in CAT_SUBS if c in cl), "")
+                    if not sub:
+                        continue
+                    kw = f"cat:{sub}"
             sku = str(row.get("SKU") or "").strip()
             tab_hits += 1
             hits.append({"tab": ws.title, "row": i, "sku": sku, "keyword": kw,
                          "status": str(row.get("Status") or ""), "sync": str(row.get("Sync Status") or ""),
-                         "title": title[:160]})
+                         "cat_id": cat_id, "category": cat_text[:100], "title": title[:160]})
             if shown < SHOW:
                 print(f"{ws.title} row {i} | {sku or '(no SKU)'} | {kw} | {row.get('Status') or ''} | {title[:120]}")
                 shown += 1
@@ -72,7 +87,7 @@ def main():
     with open("title_skus.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(skus) + ("\n" if skus else ""))
     with open("title_rows.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["tab", "row", "sku", "keyword", "status", "sync", "title"])
+        w = csv.DictWriter(f, fieldnames=["tab", "row", "sku", "keyword", "status", "sync", "cat_id", "category", "title"])
         w.writeheader()
         w.writerows(hits)
 
