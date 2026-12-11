@@ -1,0 +1,41 @@
+name: Fix Amazon A1 header (one-off, revision-checked)
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: "Clean Drive revision id to compare against (from restore_sku_column action=list)"
+        required: true
+      confirm:
+        description: "type fix to write A1='SKU' (only if A1 is the lone difference)"
+        required: false
+        default: ""
+      tab:
+        description: "worksheet name (default Amazon)"
+        required: false
+        default: "Amazon"
+
+concurrency:
+  group: ${{ inputs.confirm == 'fix' && 'onbuy-api' || format('fix-a1-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install openpyxl
+      - name: Check / fix A1
+        env:
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          REVISION: ${{ inputs.revision }}
+          CONFIRM: ${{ inputs.confirm }}
+          TAB: ${{ inputs.tab }}
+        run: python fix_amazon_a1.py
