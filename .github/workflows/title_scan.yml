@@ -6,6 +6,10 @@ on:
       keywords:
         description: "Title keywords separated by | (case-insensitive substring)"
         required: true
+      categories:
+        description: "Category IDs (exact) or path substrings, separated by |"
+        required: false
+        default: ""
       tabs:
         description: "Tabs separated by | (empty = product tab + Amazon + Germany)"
         required: false
@@ -28,6 +32,7 @@ jobs:
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           SHEET_NAME: ${{ vars.SHEET_NAME }}
           KEYWORDS: ${{ inputs.keywords }}
+          CATEGORIES: ${{ inputs.categories }}
           TABS: ${{ inputs.tabs }}
         run: python title_scan.py
       - uses: actions/upload-artifact@v4
