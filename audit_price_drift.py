@@ -43,6 +43,7 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 log = logging.getLogger(__name__)
 
 SHEET_NAME = "YRA_Full_Feed_Master"
+STOCK_CAP = int(os.getenv("LISTING_STOCK_CAP") or "0")
 FIX = (os.getenv("FIX") or "0").strip().lower() in ("1", "yes", "true")
 TOL = float(os.getenv("TOLERANCE") or "0.02")
 BOUNCE = (os.getenv("BOUNCE_HANDLER") or "1").strip().lower() not in ("0", "no", "false", "off")
@@ -75,6 +76,11 @@ def sheet_rows():
                 stock = int(float(str(row.get("Stock") or "").replace(",", "") or 0))
             except (TypeError, ValueError):
                 stock = 0
+            # LISTING_STOCK_CAP (2026-12-12): the sync pushes min(sheet, cap), so the audit must
+            # expect the SAME capped value - comparing against raw sheet stock made every capped
+            # eBay-lane listing "drifted" and the fix pushed it back up each sweep (429 churn).
+            if STOCK_CAP > 0 and stock > STOCK_CAP:
+                stock = STOCK_CAP
             if sku not in out:
                 out[sku] = (price, stock, tab.title, idx + 2)
                 created[sku] = str(row.get("OnBuy Product Created") or "").strip().upper() == "TRUE"
