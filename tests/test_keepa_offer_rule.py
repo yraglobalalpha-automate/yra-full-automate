@@ -106,3 +106,29 @@ def test_the_minimum_stock_switch_is_off_unless_set():
     stats = dict(buyBoxPrice=3999, buyBoxIsShippable=True, buyBoxIsAmazon=False,
                  buyBoxAvailabilityMessage="IN_STOCK", stockBuyBox=1)
     assert kc.choose_offer(product(new=3999, avail=-1, **stats), use_buybox=True)[3] == "buybox"
+
+
+# --- known quantity rides the availability text (2026-12-14 risk tiering) ---
+
+def test_amazon_own_known_qty_in_text():
+    p = product(amazon=599, avail=0, buyBoxIsAmazon=True, stockBuyBox=12)
+    price, seller, availability, reason = kc.choose_offer(p, use_buybox=False, own_only=False)
+    assert reason == "amazon" and availability == "In stock (Amazon, 12 left)"
+
+
+def test_amazon_own_unknown_qty_keeps_plain_text():
+    p = product(amazon=599, avail=0, buyBoxIsAmazon=True)
+    assert kc.choose_offer(p, use_buybox=False, own_only=False)[2] == "In stock (Amazon)"
+
+
+def test_buybox_known_qty_in_text():
+    p = product(new=3999, avail=-1, buyBoxPrice=3999, buyBoxIsShippable=True,
+                buyBoxIsAmazon=False, buyBoxAvailabilityMessage="IN_STOCK", stockBuyBox=9)
+    price, seller, availability, reason = kc.choose_offer(p, use_buybox=True, own_only=False)
+    assert reason == "buybox" and availability == "In stock (Buy Box, 9 left)"
+
+
+def test_buybox_unknown_qty_keeps_plain_text():
+    p = product(new=3999, avail=-1, buyBoxPrice=3999, buyBoxIsShippable=True,
+                buyBoxIsAmazon=False, buyBoxAvailabilityMessage="IN_STOCK")
+    assert kc.choose_offer(p, use_buybox=True, own_only=False)[2] == "In stock (Buy Box)"

@@ -23,6 +23,7 @@ staleness whatever the weights say), and a never-checked row outranks all.
 Pure functions (no Sheet/OnBuy access) so the ordering is unit-tested.
 """
 import os
+import re
 
 # Relative re-check frequency by the sheet's Stock cell.
 WEIGHT_BY_STOCK = {1: 2.0, 2: 1.8, 3: 1.6, 4: 1.4, 5: 1.0}
@@ -31,6 +32,19 @@ WEIGHT_STOCK_OVER_10 = 0.7
 WEIGHT_OUT_OF_STOCK = float(os.getenv("ROTATION_OOS_WEIGHT") or "2.5")   # top priority: a restock must go back on sale first (user 2026-12-03); 0.3 = the old cannot-oversell setting
 WEIGHT_NEEDS_HUMAN = 0.25      # flagged and not live: only a person can move it on
 MAX_AGE_HOURS = float(os.getenv("ROTATION_MAX_AGE_HOURS") or "72")
+
+# Risk tiering by SOURCE (2026-12-14, boss-approved): the stock cap pinned most
+# in-stock Amazon rows at Stock 2, so the Stock cell no longer separates a safe
+# source from one about to die. The Amazon columns do: a row sourced from the
+# lowest-New pool (no Buy Box backing), one whose page showed a low "N left"
+# count, or one that was temp-OOS re-checks RISKY-often; a row Amazon itself
+# ships with no low count is the stable class and can wait longest. eBay-lane
+# rows have no Amazon columns and keep the stock weights unchanged.
+WEIGHT_RISKY_SOURCE = float(os.getenv("ROTATION_RISKY_WEIGHT") or "4.0")
+WEIGHT_SAFE_SOURCE = float(os.getenv("ROTATION_SAFE_WEIGHT") or "0.6")
+RISK_STOCK = int(os.getenv("ROTATION_RISK_STOCK") or "15")   # a known "N left" under this = risky
+
+_LEFT_RE = re.compile(r"\((?:Buy Box, |Amazon, )?(\d+) left\)")
 
 _HUMAN_PREFIXES = ("Failed", "BRAND BLOCKED", "Skipped")
 _GUARANTEE_BONUS = 1e9  # lifts a row past every weighted score; oldest first among them
@@ -52,6 +66,28 @@ def needs_human(row):
     return str(row.get("Sync Status") or "").strip().startswith(_HUMAN_PREFIXES)
 
 
+def amazon_risk(row):
+    """'risky' | 'safe' | '' from the row's Amazon columns ('' = no signal / eBay row).
+
+    risky: the page showed a known quantity under RISK_STOCK, the source is the
+    lowest-New pool ("In stock (3rd party)"), or the row is temp-OOS flagged.
+    safe: Amazon itself ships it and no low count is known."""
+    avail = str(row.get("Amazon Availability") or "")
+    seller = str(row.get("Amazon Seller") or "").strip()
+    if not avail and not seller:
+        return ""
+    if str(row.get("Temp Out of Stock") or "").strip().upper() in ("YES", "TRUE"):
+        return "risky"
+    m = _LEFT_RE.search(avail)
+    if m and int(m.group(1)) < RISK_STOCK:
+        return "risky"
+    if "(3rd party)" in avail:
+        return "risky"
+    if seller == "Amazon":
+        return "safe"
+    return ""
+
+
 def row_weight(row):
     if needs_human(row) and not is_live(row):
         return WEIGHT_NEEDS_HUMAN
@@ -60,6 +96,29 @@ def row_weight(row):
         return 1.0                       # never fetched: its (huge) age decides
     if stock == 0:
         return WEIGHT_OUT_OF_STOCK
+    risk = amazon_risk(row)
+    if risk == "risky":
+        return WEIGHT_RISKY_SOURCE
+    if risk == "safe":
+        return WEIGHT_SAFE_SOURCE
+    if stock <= 5:
+        return WEIGHT_BY_STOCK[stock]
+    return WEIGHT_STOCK_6_TO_10 if stock <= 10 else WEIGHT_STOCK_OVER_10
+
+
+def row_weight(row):
+    if needs_human(row) and not is_live(row):
+        return WEIGHT_NEEDS_HUMAN
+    stock = sheet_stock(row)
+    if stock < 0:
+        return 1.0                       # never fetched: its (huge) age decides
+    if stock == 0:
+        return WEIGHT_OUT_OF_STOCK
+    risk = amazon_risk(row)
+    if risk == "risky":
+        return WEIGHT_RISKY_SOURCE
+    if risk == "safe":
+        return WEIGHT_SAFE_SOURCE
     if stock <= 5:
         return WEIGHT_BY_STOCK[stock]
     return WEIGHT_STOCK_6_TO_10 if stock <= 10 else WEIGHT_STOCK_OVER_10
