@@ -1,0 +1,73 @@
+name: Order Guard (re-check sources after orders)
+
+# Boss-approved fix 4 (2026-12-14): minutes after an OnBuy order, the ordered
+# product's Amazon source is re-read LIVE; a dead/held source zeroes the
+# listing and the sheet row at once. Self-chains every ~15 min (GitHub cron
+# is unreliable - the hourly cron only resurrects a dead chain). Stop the
+# chain: cancel the running run and set repo variable ORDER_GUARD=0.
+
+on:
+  workflow_dispatch:
+    inputs:
+      lookback_min:
+        description: "Minutes of orders to look back over (default 240)"
+        default: ""
+      dry_run:
+        description: "yes = report only, write nothing"
+        default: "no"
+  schedule:
+    - cron: "17 * * * *"
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: order-guard
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    if: vars.ORDER_GUARD != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Guard
+        env:
+          ORDER_LOOKBACK_MIN: ${{ inputs.lookback_min || '240' }}
+          DRY_RUN: ${{ inputs.dry_run == 'yes' && '1' || '0' }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          KEEPA_API_KEY: ${{ secrets.KEEPA_API_KEY }}
+          KEEPA_BUYBOX: ${{ vars.KEEPA_BUYBOX }}
+          AMAZON_MIN_STOCK: ${{ vars.AMAZON_MIN_STOCK }}
+          # Give up on a drained token bucket quickly: the next cycle is 15 min away.
+          KEEPA_MAX_WAIT_SECONDS: "300"
+          ONBUY_USE_SANDBOX: ${{ vars.ONBUY_USE_SANDBOX }}
+          ONBUY_CONSUMER_KEY: ${{ secrets.ONBUY_CONSUMER_KEY }}
+          ONBUY_SECRET_KEY: ${{ secrets.ONBUY_SECRET_KEY }}
+          ONBUY_TEST_CONSUMER_KEY: ${{ secrets.ONBUY_TEST_CONSUMER_KEY }}
+          ONBUY_TEST_SECRET_KEY: ${{ secrets.ONBUY_TEST_SECRET_KEY }}
+          ONBUY_SELLER_ID: ${{ secrets.ONBUY_SELLER_ID }}
+          ONBUY_SITE_ID: ${{ secrets.ONBUY_SITE_ID }}
+        run: python order_guard.py
+      - name: Chain next cycle
+        if: inputs.dry_run != 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Self-chain: sleep 15 min, then re-dispatch. The concurrency group keeps one
+          # chain (a newer pending run replaces the older one); cron resurrects a dead one.
+          sleep 900
+          for i in 1 2 3; do
+            gh workflow run order_guard.yml --ref "${GITHUB_REF_NAME}" && exit 0
+            echo "re-dispatch attempt $i failed - retrying in 60s"
+            sleep 60
+          done
+          gh workflow run order_guard.yml --ref "${GITHUB_REF_NAME}" || echo "re-dispatch failed 4x - the cron tick will resurrect the chain"
