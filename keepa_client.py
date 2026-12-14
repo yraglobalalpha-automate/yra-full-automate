@@ -283,6 +283,11 @@ def choose_offer(product, use_buybox=None, own_only=None):
         held = _low_stock(stats, stats.get("buyBoxIsAmazon"))
         if held:
             return held
+        qty = stats.get("stockBuyBox") if stats.get("buyBoxIsAmazon") else None
+        if isinstance(qty, int) and qty > 0:
+            # The page's known quantity rides the sheet so the rotation can re-check
+            # a running-low source sooner (risk tiering, 2026-12-14).
+            return amazon_price, "Amazon", f"In stock (Amazon, {qty} left)", "amazon"
         return amazon_price, "Amazon", AVAILABILITY_TEXT[0], "amazon"
 
     if use_buybox:
@@ -302,6 +307,9 @@ def choose_offer(product, use_buybox=None, own_only=None):
             held = _low_stock(stats, True)
             if held:
                 return held
+            qty = stats.get("stockBuyBox")
+            if isinstance(qty, int) and qty > 0:
+                return price, seller, f"In stock (Buy Box, {qty} left)", "buybox"
             return price, seller, "In stock (Buy Box)", "buybox"
         if PAGE_OOS_HOLD and not bb_ok:
             # No one holds a buyable Buy Box: Amazon's page shows "Temporarily out of stock". A third-party

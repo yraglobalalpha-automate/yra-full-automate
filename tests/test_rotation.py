@@ -114,3 +114,51 @@ def test_rows_without_a_sku_are_split_out_of_the_batch():
 def test_describe_counts():
     items = list(enumerate([row(3, 1), row(0, 1), row(5, 1, sync="BRAND BLOCKED (x)", created="")]))
     assert rotation.describe(items) == (1, 1, 1)
+
+
+# --- risk tiering by source (2026-12-14) ---
+
+def test_risky_third_party_source_outweighs_stock():
+    row = {"Stock": "2", "Amazon Availability": "In stock (3rd party)", "Amazon Seller": "3rd party (lowest New)"}
+    assert rotation.row_weight(row) == rotation.WEIGHT_RISKY_SOURCE
+
+
+def test_risky_low_left_count_in_buybox_text():
+    row = {"Stock": "2", "Amazon Availability": "In stock (Buy Box, 9 left)", "Amazon Seller": "3rd party (Buy Box)"}
+    assert rotation.row_weight(row) == rotation.WEIGHT_RISKY_SOURCE
+
+
+def test_amazon_own_low_left_count_is_risky():
+    row = {"Stock": "2", "Amazon Availability": "In stock (Amazon, 9 left)", "Amazon Seller": "Amazon"}
+    assert rotation.row_weight(row) == rotation.WEIGHT_RISKY_SOURCE
+
+
+def test_amazon_own_high_left_count_is_safe():
+    row = {"Stock": "2", "Amazon Availability": "In stock (Amazon, 40 left)", "Amazon Seller": "Amazon"}
+    assert rotation.row_weight(row) == rotation.WEIGHT_SAFE_SOURCE
+
+
+def test_amazon_own_no_count_is_safe():
+    row = {"Stock": "2", "Amazon Availability": "In stock", "Amazon Seller": "Amazon"}
+    assert rotation.row_weight(row) == rotation.WEIGHT_SAFE_SOURCE
+
+
+def test_temp_oos_flag_is_risky():
+    row = {"Stock": "2", "Amazon Availability": "In stock (Buy Box)", "Amazon Seller": "3rd party (Buy Box)",
+           "Temp Out of Stock": "YES"}
+    assert rotation.row_weight(row) == rotation.WEIGHT_RISKY_SOURCE
+
+
+def test_buybox_third_party_no_count_keeps_stock_weight():
+    row = {"Stock": "2", "Amazon Availability": "In stock (Buy Box)", "Amazon Seller": "3rd party (Buy Box)"}
+    assert rotation.row_weight(row) == rotation.WEIGHT_BY_STOCK[2]
+
+
+def test_ebay_row_without_amazon_columns_keeps_stock_weight():
+    row = {"Stock": "3"}
+    assert rotation.row_weight(row) == rotation.WEIGHT_BY_STOCK[3]
+
+
+def test_oos_still_outranks_risk_columns():
+    row = {"Stock": "0", "Amazon Availability": "In stock (3rd party)"}
+    assert rotation.row_weight(row) == rotation.WEIGHT_OUT_OF_STOCK
