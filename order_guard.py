@@ -81,6 +81,29 @@ def recent_order_skus(onbuy):
     return list(dict.fromkeys(skus))
 
 
+def amazon_row_fields(row):
+    """(sku, asin, stock, price) for an Amazon-sourced sheet row, else None."""
+    sku = str(row.get("SKU") or "").replace(",", "").strip()
+    # The sheets name it "Supplier URL" (every store; "Supplier Link" kept as a guard).
+    # The wrong name here made the guard match NOTHING for its first two days - the
+    # 2026-12-16 Kidoomi Fitbit order (801585553826) slipped through exactly this hole.
+    link = str(row.get("Supplier URL") or row.get("Supplier Link") or "")
+    if not sku or "amazon." not in link.lower():
+        return None
+    asin = parse_asin(link)
+    if not asin:
+        return None
+    try:
+        stock = int(float(str(row.get("Stock") or "").replace(",", "") or 0))
+    except (TypeError, ValueError):
+        stock = 0
+    try:
+        price = float(str(row.get("Selling Price (£)") or "").replace(",", "") or 0)
+    except (TypeError, ValueError):
+        price = 0.0
+    return sku, asin, stock, price
+
+
 def amazon_rows(book):
     """SKU -> (tab, rownum, asin, sheet_stock, price) for Amazon-sourced rows, both tabs."""
     tabs = [sheet_tabs.product_sheet(book)]
@@ -93,21 +116,10 @@ def amazon_rows(book):
     out = {}
     for tab in tabs:
         for idx, row in enumerate(tab.get_all_records()):
-            sku = str(row.get("SKU") or "").replace(",", "").strip()
-            link = str(row.get("Supplier Link") or "")
-            if not sku or "amazon." not in link.lower():
+            fields = amazon_row_fields(row)
+            if not fields:
                 continue
-            asin = parse_asin(link)
-            if not asin:
-                continue
-            try:
-                stock = int(float(str(row.get("Stock") or "").replace(",", "") or 0))
-            except (TypeError, ValueError):
-                stock = 0
-            try:
-                price = float(str(row.get("Selling Price (£)") or "").replace(",", "") or 0)
-            except (TypeError, ValueError):
-                price = 0.0
+            sku, asin, stock, price = fields
             if sku not in out:
                 out[sku] = (tab, idx + 2, asin, stock, price)
     return out
