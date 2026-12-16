@@ -62,6 +62,22 @@ jobs:
           AMAZON_MIN_STOCK: ${{ vars.AMAZON_MIN_STOCK }}
         run: python -u amazon_dispatch.py
 
+      - name: Resurrect the order guard if its chain died
+        # 2026-12-16: all four guard chains died at the 04:45Z token-storm failures and the
+        # hourly cron never resurrected them (6.5 h unguarded). This dispatcher ticks every
+        # ~25 min reliably, so it restarts a dead guard chain; the order-guard concurrency
+        # group swallows a duplicate.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          alive=$(gh run list --workflow order_guard.yml --limit 5 --json status -q '[.[] | select(.status=="in_progress" or .status=="queued" or .status=="pending" or .status=="waiting")] | length' || echo 1)
+          if [ "${alive:-1}" -eq 0 ]; then
+            echo "no live order-guard run - restarting the chain"
+            gh workflow run order_guard.yml --ref "${GITHUB_REF_NAME}" || echo "restart failed - the next tick retries"
+          else
+            echo "order-guard chain alive (${alive} live run(s))"
+          fi
+
       - name: Keep the chain alive (GitHub dropped ALL hourly cron ticks for 24 h on 12-03 - the chain replaces the clock)
         if: always()
         env:
