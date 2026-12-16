@@ -18,7 +18,9 @@ def iso(hours_ago):
 def test_the_four_live_accounts_on_two_shared_keys():
     kidoomi = ap.plan(408)                         # a small tab: every two hours, the whole tab each run
     assert (kidoomi["runs"], kidoomi["slice"], kidoomi["cycles"], kidoomi["limited_by"]) == (12, 408, 12.0, "cadence")
-    assert kidoomi["interval_h"] == 2.0 and kidoomi["daily"] == 4896 and kidoomi["tokens_day"] == 6120
+    # interval carries the +TOLERANCE_H compensation (2026-12-16): decide() fires early by up to
+    # that much, so the planned figure must be 24/runs + tolerance for the real cadence to fit the budget.
+    assert kidoomi["interval_h"] == 2.4 and kidoomi["daily"] == 4896 and kidoomi["tokens_day"] == 6120
 
     yra = ap.plan(1805)                            # a middling tab: the budget decides, every 4 hours
     assert (yra["runs"], yra["limited_by"]) == (6, "budget") and yra["slice"] == 1632 and 5.3 < yra["cycles"] < 5.5
