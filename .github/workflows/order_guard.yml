@@ -58,7 +58,8 @@ jobs:
           ONBUY_SITE_ID: ${{ secrets.ONBUY_SITE_ID }}
         run: python order_guard.py
       - name: Chain next cycle
-        if: inputs.dry_run != 'yes'
+        # Chain on failure too - a failed Guard step (e.g. a Keepa hiccup) must not kill the loop.
+        if: (success() || failure()) && inputs.dry_run != 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

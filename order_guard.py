@@ -146,7 +146,11 @@ def main():
     if not hits:
         return
     client = KeepaClient(os.environ["KEEPA_API_KEY"])
-    products = client.fetch_products([asin for _, (_, _, asin, _, _) in hits])
+    try:
+        products = client.fetch_products([asin for _, (_, _, asin, _, _) in hits])
+    except Exception as exc:  # noqa: BLE001 - a drained token bucket must not fail the run (the chain would die)
+        log.warning("Keepa fetch failed (%s) - skipping this cycle, the next one retries in ~15 min", str(exc)[:200])
+        return
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     zeroed = 0
     for sku, (tab, rownum, asin, stock, price) in hits:

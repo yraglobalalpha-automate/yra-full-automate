@@ -63,7 +63,11 @@ def plan(n, tokens_per_day=28800, stores_on_key=2, cycles_max=CYCLES_MAX, slice_
     size = max(1, min(size, n))
     daily = runs * size
     cycles = daily / n
-    out.update(cycles=round(cycles, 2), daily=daily, runs=runs, interval_h=round(24.0 / runs, 2), slice=size,
+    # decide() fires a tick up to TOLERANCE_H early, so the EFFECTIVE spacing is
+    # interval_h - TOLERANCE_H. Planned bare (24/runs), that ran ~20% over budget and
+    # drained the token bank overnight 2026-12-15 (GTV at -203, syncs failing) - the
+    # compensation keeps the real cadence on budget.
+    out.update(cycles=round(cycles, 2), daily=daily, runs=runs, interval_h=round(24.0 / runs + TOLERANCE_H, 2), slice=size,
                tokens_day=round(daily * tokens_per_product), limited_by=limited_by)
     if cycles < 1.0:
         out["warnings"].append(f"each product is refreshed only every {24.0 / cycles:.0f} hours - the Keepa share is too small for {n:,} products")
