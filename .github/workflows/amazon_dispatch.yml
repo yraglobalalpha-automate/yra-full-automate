@@ -60,6 +60,7 @@ jobs:
           AMAZON_KEY_WAIT_MIN: ${{ vars.AMAZON_KEY_WAIT_MIN }}
           KEEPA_BUYBOX: ${{ vars.KEEPA_BUYBOX }}
           AMAZON_MIN_STOCK: ${{ vars.AMAZON_MIN_STOCK }}
+          AMAZON_MAX_DELIVERY_DAYS: ${{ vars.AMAZON_MAX_DELIVERY_DAYS }}
         run: python -u amazon_dispatch.py
 
       - name: Resurrect the order guard if its chain died
