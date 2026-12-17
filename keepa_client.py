@@ -62,6 +62,10 @@ BUYBOX_PASS_MAX = int(os.getenv("KEEPA_BUYBOX_PASS_MAX") or "800")
 # Amazon- or Buy-Box-sourced row whose page quantity is known and under N reads as out of stock; the
 # product fetch then carries Keepa's stock data (+1 token per product, probed 2026-12-10).
 MIN_STOCK = int(os.getenv("AMAZON_MIN_STOCK") or "0")
+# 2026-12-17 (user: "hold products with delivery longer than 2-3 days"): Amazon's own stated
+# dispatch delay (availabilityAmazonDelay, [min,max] in HOURS) with a max over this many days
+# reads as out of stock. 0 = off; a page with no delay data never holds.
+MAX_DELIVERY_DAYS = int(os.getenv("AMAZON_MAX_DELIVERY_DAYS") or "0")
 # 1800 (2026-12-10): the Buy Box detail tripled the token cost per product; a drained bucket needs
 # ~16 min to cover one 100-product batch, and the old 600s cap made whole syncs fail on retries.
 MAX_WAIT_FOR_TOKENS = int(os.getenv("KEEPA_MAX_WAIT_SECONDS") or "1800")
@@ -241,6 +245,22 @@ def _third_party_price(current):
     return min(prices) if prices else -1
 
 
+def _slow_delivery(product):
+    """Held tuple when Amazon's stated dispatch delay exceeds MAX_DELIVERY_DAYS, else None."""
+    if MAX_DELIVERY_DAYS <= 0:
+        return None
+    delay = product.get("availabilityAmazonDelay")
+    if not (isinstance(delay, (list, tuple)) and len(delay) == 2):
+        return None
+    try:
+        hi_days = math.ceil(int(delay[1]) / 24)
+    except (TypeError, ValueError):
+        return None
+    if hi_days > MAX_DELIVERY_DAYS:
+        return -1, "", f"Dispatch in up to {hi_days} days (over the {MAX_DELIVERY_DAYS}-day limit) - held at 0", "slow-delivery"
+    return None
+
+
 def _low_stock(stats, applies):
     """The held tuple when the Buy Box quantity is known and under AMAZON_MIN_STOCK, else None.
     An unknown or absent quantity never holds a row - only a page really showing "Only N left"."""
@@ -279,6 +299,9 @@ def choose_offer(product, use_buybox=None, own_only=None):
 
     amazon_price = _price(current, IDX_AMAZON)
     if avail == 0 and amazon_price > 0:
+        slow = _slow_delivery(product)
+        if slow:
+            return slow
         # stockBuyBox is the Buy Box offer's quantity, so it speaks for Amazon's offer only when Amazon holds the box.
         held = _low_stock(stats, stats.get("buyBoxIsAmazon"))
         if held:

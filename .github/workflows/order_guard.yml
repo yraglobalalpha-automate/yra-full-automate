@@ -47,6 +47,7 @@ jobs:
           KEEPA_API_KEY: ${{ secrets.KEEPA_API_KEY }}
           KEEPA_BUYBOX: ${{ vars.KEEPA_BUYBOX }}
           AMAZON_MIN_STOCK: ${{ vars.AMAZON_MIN_STOCK }}
+          AMAZON_MAX_DELIVERY_DAYS: ${{ vars.AMAZON_MAX_DELIVERY_DAYS }}
           # Give up on a drained token bucket quickly: the next cycle is 15 min away.
           KEEPA_MAX_WAIT_SECONDS: "300"
           ONBUY_USE_SANDBOX: ${{ vars.ONBUY_USE_SANDBOX }}

@@ -132,3 +132,29 @@ def test_buybox_unknown_qty_keeps_plain_text():
     p = product(new=3999, avail=-1, buyBoxPrice=3999, buyBoxIsShippable=True,
                 buyBoxIsAmazon=False, buyBoxAvailabilityMessage="IN_STOCK")
     assert kc.choose_offer(p, use_buybox=True, own_only=False)[2] == "In stock (Buy Box)"
+
+
+# --- slow-delivery hold (2026-12-17, user: "hold products with delivery longer than 2-3 days") ---
+
+def test_amazon_dispatch_delay_over_the_limit_holds(monkeypatch):
+    monkeypatch.setattr(kc, "MAX_DELIVERY_DAYS", 3)
+    p = product(amazon=599, avail=0)
+    p["availabilityAmazonDelay"] = [96, 168]           # 4-7 days
+    price, seller, availability, reason = kc.choose_offer(p, use_buybox=False, own_only=False)
+    assert price == -1 and reason == "slow-delivery"
+    assert "up to 7 days" in availability and "3-day limit" in availability
+
+
+def test_delay_within_the_limit_and_no_delay_stay_live(monkeypatch):
+    monkeypatch.setattr(kc, "MAX_DELIVERY_DAYS", 3)
+    quick = product(amazon=599, avail=0)
+    quick["availabilityAmazonDelay"] = [24, 72]        # 1-3 days
+    assert kc.choose_offer(quick, use_buybox=False, own_only=False)[3] == "amazon"
+    assert kc.choose_offer(product(amazon=599, avail=0), use_buybox=False, own_only=False)[3] == "amazon"
+
+
+def test_the_delivery_switch_is_off_unless_set():
+    assert kc.MAX_DELIVERY_DAYS == 0
+    p = product(amazon=599, avail=0)
+    p["availabilityAmazonDelay"] = [240, 480]          # 10-20 days, but the switch is off
+    assert kc.choose_offer(p, use_buybox=False, own_only=False)[3] == "amazon"
