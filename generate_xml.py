@@ -2769,6 +2769,16 @@ def main():
                 or last_sync_status.startswith(("Synced", "Pending Approval", "Awaiting OnBuy go-live"))
             )
 
+            # PRICE HOLD (user 2026-12-18, after the £497 Kidoomi pair): a listing selling at or
+            # above PRICE_HOLD_MIN goes inactive - held at stock 0, both on OnBuy and in the
+            # sheet. Too much money rides the blind window between visits on expensive items.
+            # 0/unset = off. audit_price_drift applies the same clamp so it never pushes it back.
+            _price_hold = float(os.getenv("PRICE_HOLD_MIN") or "0")
+            if _price_hold > 0 and stock > 0 and selling_price >= _price_hold:
+                logger.info("Row %d (SKU %s): price hold - selling %.2f >= %.2f, stock 0",
+                            i, sku, selling_price, _price_hold)
+                stock = 0
+
             try:
                 if not already_created and not available:
                     # Dead sourcing link on a never-created row: eBay says

@@ -125,6 +125,16 @@ def amazon_rows(book):
     return out
 
 
+def rows_by_asin(rows):
+    """ASIN -> [(sku, tab, rownum, stock, price)] from the amazon_rows() map. One dead
+    source must zero EVERY row that sells it (2026-12-18: the £497 pair 905972389521 /
+    905960603523 - the guard zeroed the ordered row and its twin stayed live a day)."""
+    out = {}
+    for sku, (tab, rownum, asin, stock, price) in rows.items():
+        out.setdefault(asin, []).append((sku, tab, rownum, stock, price))
+    return out
+
+
 def zero_row(onbuy, tab, rownum, sku, price, note):
     if DRY_RUN:
         log.info("DRY RUN - would zero %s (%s row %s): %s", sku, tab.title, rownum, note)
@@ -164,20 +174,28 @@ def main():
         log.warning("Keepa fetch failed (%s) - skipping this cycle, the next one retries in ~15 min", str(exc)[:200])
         return
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    twins = rows_by_asin(rows)
     zeroed = 0
+    done_asins = set()
     for sku, (tab, rownum, asin, stock, price) in hits:
+        if asin in done_asins:
+            continue
+        done_asins.add(asin)
         available, data = get_amazon_data(asin, products)
         avail_text = data.get("amazon_availability") or ""
         if available:
             log.info("OK   %s %s - source alive (%s)", sku, asin, avail_text)
             continue
-        if stock == 0:
+        live = [(s_, t_, rn_, p_) for s_, t_, rn_, st_, p_ in twins.get(asin, []) if st_ > 0]
+        if not live:
             log.info("HELD %s %s - already at 0 (%s)", sku, asin, avail_text)
             continue
-        note = f"Order guard {stamp}: source out of stock after order ({avail_text}) - stock zeroed"
-        zero_row(onbuy, tab, rownum, sku, price, note)
-        zeroed += 1
-        log.info("ZEROED %s %s (%s row %s): %s", sku, asin, tab.title, rownum, avail_text)
+        for s_, t_, rn_, p_ in live:
+            note = f"Order guard {stamp}: source out of stock after order ({avail_text}) - stock zeroed"
+            zero_row(onbuy, t_, rn_, s_, p_, note)
+            zeroed += 1
+            tag = "" if s_ == sku else " [twin of the ordered SKU]"
+            log.info("ZEROED %s %s (%s row %s): %s%s", s_, asin, t_.title, rn_, avail_text, tag)
     log.info("order guard done: %s checked, %s zeroed", len(hits), zeroed)
 
 
