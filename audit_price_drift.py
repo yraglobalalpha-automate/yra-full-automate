@@ -44,10 +44,20 @@ log = logging.getLogger(__name__)
 
 SHEET_NAME = "YRA_Full_Feed_Master"
 STOCK_CAP = int(os.getenv("LISTING_STOCK_CAP") or "0")
+PRICE_HOLD_MIN = float(os.getenv("PRICE_HOLD_MIN") or "0")
 FIX = (os.getenv("FIX") or "0").strip().lower() in ("1", "yes", "true")
 TOL = float(os.getenv("TOLERANCE") or "0.02")
 BOUNCE = (os.getenv("BOUNCE_HANDLER") or "1").strip().lower() not in ("0", "no", "false", "off")
 BOUNCE_DELETE_MAX = int(os.getenv("BOUNCE_DELETE_MAX") or "20")
+
+
+def expected_stock(price, stock):
+    """What the sync would push for this row: the listing cap, then the price hold."""
+    if STOCK_CAP > 0 and stock > STOCK_CAP:
+        stock = STOCK_CAP
+    if PRICE_HOLD_MIN > 0 and price >= PRICE_HOLD_MIN:
+        return 0
+    return stock
 
 
 def sheet_rows():
@@ -77,10 +87,10 @@ def sheet_rows():
             except (TypeError, ValueError):
                 stock = 0
             # LISTING_STOCK_CAP (2026-12-12): the sync pushes min(sheet, cap), so the audit must
-            # expect the SAME capped value - comparing against raw sheet stock made every capped
+            # expect the SAME value - comparing against raw sheet stock made every capped
             # eBay-lane listing "drifted" and the fix pushed it back up each sweep (429 churn).
-            if STOCK_CAP > 0 and stock > STOCK_CAP:
-                stock = STOCK_CAP
+            # PRICE_HOLD_MIN (2026-12-18) rides the same clamp.
+            stock = expected_stock(price, stock)
             if sku not in out:
                 out[sku] = (price, stock, tab.title, idx + 2)
                 created[sku] = str(row.get("OnBuy Product Created") or "").strip().upper() == "TRUE"

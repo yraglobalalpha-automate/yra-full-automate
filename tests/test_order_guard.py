@@ -30,3 +30,14 @@ def test_amazon_row_fields_reads_the_real_column_name_supplier_url():
     legacy["Supplier Link"] = legacy.pop("Supplier URL")
     assert order_guard.amazon_row_fields(legacy) == ("801585553826", "B0C1234567", 2, 171.16)
     assert order_guard.amazon_row_fields({"SKU": "X", "Supplier URL": "https://www.ebay.co.uk/itm/1"}) is None
+
+
+def test_rows_by_asin_groups_twin_rows_of_one_source():
+    rows = {
+        "905972389521": ("tab", 2776, "B0FG34GD3F", 2, 497.79),
+        "905960603523": ("tab", 2412, "B0FG34GD3F", 2, 497.79),
+        "801585553826": ("tab", 511, "B0C1234567", 0, 171.16),
+    }
+    out = order_guard.rows_by_asin(rows)
+    assert sorted(s for s, *_ in out["B0FG34GD3F"]) == ["905960603523", "905972389521"]
+    assert [s for s, *_ in out["B0C1234567"]] == ["801585553826"]
