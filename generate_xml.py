@@ -2578,7 +2578,7 @@ def main():
         _prev = existing_fields.get(sku, {})
         # OnBuy's real commission for this category (fees.py, FEE_MODE=
         # category), else the flat 20% assumption the formula grew up with.
-        fee_rule = fees.rule_for_category_id(category_id)
+        fee_rule = fees.rule_for_category_id(category_id) or fees.rule_for_category_path(category)
         # Out-of-stock must never destroy the price: writing 0 into the
         # Selling Price cell erased manually-raised prices (max() only
         # protects what's still in the cell), and on restock the formula
