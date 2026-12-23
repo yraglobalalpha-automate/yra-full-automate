@@ -49,3 +49,4 @@
 946660280645  # Amazon row 5267: row = Raxter 5ft Artificial Christmas Tree, 550 Tip | page = Classic Artificial Realistic Natural Branches
 # 2026-12-22 the nightly found these listings showing ANOTHER product - zeroed and frozen automatically; release only after the page or the row is fixed
 955855249268  # Sheet1 row 706: row = Military Smart Watch Men Bluetooth Call Fitne | page = Blackview W80 Pro Rugged Smart Watch Men GPS
+# 2026-12-23 the nightly found these listings showing ANOTHER product - zeroed and frozen automatically; release only after the page or the row is fixed
