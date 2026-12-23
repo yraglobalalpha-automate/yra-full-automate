@@ -5,3 +5,9 @@
 # 2026-10-03: container-like nodes of the new departments; 34 GTV + 16 Arden creates failed on 38213, 1 GTV on 38188.
 38213   # Mobile Phones > Toys > Children's Scooters & Ride-On Toys   (use Toys & Games > Toys > Children's Scooters & Ride-On Toys > Children's Scooters, id 2338)
 38188   # Home, Office & Outdoor > Cars & Automotive > In-Car Entertainment & Electronics
+#
+# 2026-12-23: containers too - 35 creates (OpenMaal 24, Arden 8, YRA 3) were refused on these every sync. The path right after
+# the '#' is read by fees.py, so rows already LIVE in a denied category keep their real commission (and so their price).
+3463    # Home & Garden > Furniture, Furnishings & Decor > Lighting > Light Bulbs   (car bulbs: Cars & Automotive > Car Parts > Car Lights, Bulbs & Indicators > Car Bulbs & LEDs, id 10725)
+3472    # Home & Garden > Furniture, Furnishings & Decor > Lighting > Ceiling Lights
+13705   # Home & Garden > Furniture, Furnishings & Decor > Lighting > Lamps   (use Home & Garden > Furniture, Furnishings & Decor > Lighting > Reading Lights, id 11633, or Novelty & Decorative Lighting, id 5674)

@@ -26,6 +26,7 @@ _DIR = os.path.dirname(os.path.abspath(__file__))
 TIERS_CSV = os.path.join(_DIR, "onbuy_commission_tiers.csv")
 CATEGORY_TIERS_CSV = os.path.join(_DIR, "onbuy_category_tiers.csv")
 CATEGORIES_CSV = os.path.join(_DIR, "onbuy_categories_only.csv")
+CATEGORY_DENYLIST = os.path.join(_DIR, "category_denylist.txt")
 FEE_MODE = (os.getenv("FEE_MODE") or "flat").strip().lower()
 
 
@@ -68,6 +69,23 @@ class Fees:
         return None
 
 
+def denied_paths(path=None):
+    """{category path (lower): id} of category_denylist.txt ("id   # path   (note)"). OnBuy refuses NEW products in
+    these categories, but rows already live in one still pay its commission: without this the row's category would
+    resolve to no tier, the flat 20% would apply and its price would jump (2026-12-23). Never raises."""
+    out = {}
+    try:
+        with io.open(path or CATEGORY_DENYLIST, encoding="utf-8") as fh:
+            for line in fh:
+                cid, _, note = line.partition("#")
+                name = note.split("   (", 1)[0].strip().lower()
+                if cid.strip() and " > " in name:
+                    out[name] = cid.strip()
+    except OSError:
+        pass
+    return out
+
+
 def load(tiers_path=TIERS_CSV, map_path=CATEGORY_TIERS_CSV, categories_path=CATEGORIES_CSV):
     """The tables as written by refresh_fees.py. Raises FileNotFoundError
     when a table is missing - callers decide whether that is fatal."""
@@ -100,6 +118,8 @@ def load(tiers_path=TIERS_CSV, map_path=CATEGORY_TIERS_CSV, categories_path=CATE
                 cid = str(r.get("Category ID") or "").strip()
                 if path and cid:
                     path_to_id[path] = cid
+    for path, cid in denied_paths().items():
+        path_to_id.setdefault(path, cid)
     return Fees(tiers, by_category, path_to_id)
 
 

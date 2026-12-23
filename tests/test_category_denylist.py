@@ -48,6 +48,24 @@ def test_no_denied_id_is_in_the_category_file():
     assert not (denied & set(ids)), sorted(denied & set(ids))
 
 
+def test_the_lighting_containers_are_denied():
+    ids = _load_denylist_fn()(str(ROOT / "category_denylist.txt"))
+    assert {"3463", "3472", "13705"} <= ids
+
+
+def test_a_live_row_in_a_denied_category_keeps_its_commission():
+    # denied = no NEW products; a live row must not fall back to the flat 20% (its price would jump)
+    import fees
+    table = fees.load()
+    lighting = "Home & Garden > Furniture, Furnishings & Decor > Lighting > "
+    for leaf, cid in (("Light Bulbs", "3463"), ("Ceiling Lights", "3472"), ("Lamps", "13705")):
+        assert fees.denied_paths()[(lighting + leaf).lower()] == cid
+        rule = table.rule_for_category_path(lighting + leaf)
+        assert rule is not None and rule is table.rule_for_category_id(cid)
+        assert rule.name.lower().startswith("standard")
+    assert "fees.rule_for_category_id(category_id) or fees.rule_for_category_path(category)" in SRC.read_text(encoding="utf-8")
+
+
 def test_the_loader_and_the_refresh_both_honour_the_denylist():
     assert "denied_category_ids = load_category_denylist()" in SRC.read_text(encoding="utf-8")
     assert "category_denylist.txt" in (ROOT / "refresh_categories.py").read_text(encoding="utf-8")
