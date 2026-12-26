@@ -277,6 +277,17 @@ def handle_bounces(onbuy, failures, sheet, live_state, raw, wire, held, protecte
         log.info("TICKET list (refuse both update and delete by SKU): %s", ",".join(ticket))
 
 
+def ask_for_retry():
+    """OnBuy's 240 PUTs/hour limit resets on the clock hour (logs 2026-12-26: exactly 240 accepted, then
+    429 until the next :00). Tell the workflow the sweep was cut short, so it books one more sweep for
+    just after the reset instead of leaving sold-out listings on sale until the next sync
+    (Kidoomi 2026-12-25: three products, ~2.5 h). Outside GitHub Actions this does nothing."""
+    path = os.getenv("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write("sweep_retry=1\n")
+
+
 def main():
     onbuy = OnBuyClient()
     if not onbuy.authenticate():
@@ -378,6 +389,7 @@ def main():
             # of failing the run (2026-12-18, after three days of red 429 audits).
             log.warning("FIX stopped: OnBuy PUT budget exhausted - %d row(s) left for the next sweep",
                         len(payload) - c)
+            ask_for_retry()
             break
 
         outcome = {str((r or {}).get("sku") or "").strip(): str((r or {}).get("error") or "").strip()

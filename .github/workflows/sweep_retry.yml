@@ -1,0 +1,49 @@
+name: Sweep Retry (after OnBuy's hourly limit)
+
+# OnBuy accepts 240 price/stock writes per clock hour (logs 2026-12-26: exactly 240 accepted, then 429
+# until the next :00). When the sweep after a sync is stopped by that limit, sold-out products can stay
+# on sale until the next sync (Kidoomi 2026-12-25: three products, ~2.5 h). The sweep then books this
+# workflow: wait until just past the next full hour, then run the sweep again.
+# It only waits and dispatches - no OnBuy or sheet access - so it stays OUTSIDE the onbuy-api group
+# and never holds that slot while it sleeps.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: sweep-retry
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Wait for the next full hour, then sweep again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          now=$(date +%s)
+          wait=$(( 3600 - now % 3600 + 120 ))
+          echo "OnBuy's limit resets on the hour - waiting ${wait}s"
+          sleep "$wait"
+          for try in 1 2 3 4 5 6; do
+            sweeps=$(gh run list --limit 15 --json status,workflowName -q '[.[] | select((.status=="queued" or .status=="pending") and ((.workflowName // "") | contains("Audit Price Drift")))] | length' || echo 0)
+            if [ "${sweeps:-0}" -gt 0 ]; then
+              echo "a sweep is already waiting for the OnBuy slot - it does this job"
+              exit 0
+            fi
+            queued=$(gh run list --limit 15 --json status,workflowName -q '[.[] | select((.status=="queued" or .status=="pending") and ((.workflowName // "") | test("Dispatcher|Order Guard|Sweep Retry") | not) and ((.workflowName // "") | contains("Order Guard") | not) and ((.workflowName // "") | contains("Sweep Retry") | not))] | length' || echo 0)
+            if [ "${queued:-0}" -eq 0 ]; then
+              gh workflow run audit_price_drift.yml -f fix=yes --ref "${GITHUB_REF_NAME}" && exit 0
+              echo "dispatch failed - trying again in 5 min"
+            else
+              echo "another run is waiting for the OnBuy slot - not bumping it, checking again in 5 min"
+            fi
+            sleep 300
+          done
+          echo "gave up after 30 min - the next sync's sweep covers it"

@@ -11,6 +11,10 @@ concurrency:
   group: onbuy-api
   cancel-in-progress: false
 
+permissions:
+  actions: write        # book the retry sweep when OnBuy's hourly limit stops this one
+  contents: read
+
 jobs:
   audit:
     runs-on: ubuntu-latest
@@ -23,6 +27,7 @@ jobs:
           pip install --upgrade pip
           pip install -r requirements.txt
       - name: Audit
+        id: audit
         env:
           FIX: ${{ inputs.fix == 'yes' && '1' || '0' }}
           BOUNCE_HANDLER: ${{ vars.BOUNCE_HANDLER }}
@@ -38,3 +43,18 @@ jobs:
           ONBUY_SELLER_ID: ${{ secrets.ONBUY_SELLER_ID }}
           ONBUY_SITE_ID: ${{ secrets.ONBUY_SITE_ID }}
         run: python audit_price_drift.py
+
+      # OnBuy allows 240 price/stock writes per clock hour. When a sync has used them up, the sweep above
+      # stops with rows left - sold-out products among them. Book one more sweep for just after the limit
+      # resets instead of waiting for the next sync (Kidoomi 2026-12-25: ~2.5 h on sale).
+      - name: Book another sweep for after OnBuy's hourly limit resets
+        if: steps.audit.outputs.sweep_retry == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          waiting=$(gh run list --workflow sweep_retry.yml --limit 5 --json status -q '[.[] | select(.status != "completed")] | length' || echo 0)
+          if [ "${waiting:-0}" -gt 0 ]; then
+            echo "a retry sweep is already booked - nothing to add"
+          else
+            gh workflow run sweep_retry.yml --ref "${GITHUB_REF_NAME}" || echo "booking failed - the next sync's sweep covers it"
+          fi
