@@ -18,6 +18,7 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DENYLIST_FILE = os.path.join(HERE, "brand_denylist.txt")
+DASHBOARD_FILE = os.path.join(HERE, "cleanup", "dashboard", "blocked_brands.txt")     # the whole list once somebody changed it on the dashboard's Products page; it replaces the file above
 DEFAULT_NAMES = ("Hisense, Homcom, Carolina Herrera, Lancome|Lancôme, Yves Saint Laurent|YSL, doTERRA, Tom Ford, DKNY, "
                  "Dolce & Gabbana|Dolce and Gabbana|Dolce&Gabbana, Michael Kors, Elizabeth Arden, Chloe|Chloé, The Body Shop")
 STATUS_PREFIX = "Blocked brand"
@@ -56,7 +57,7 @@ def load(path=None, env_value=None):
     if value and str(value).strip():
         return compile_names(parse_names(value))
     try:
-        with open(path or DENYLIST_FILE, encoding="utf-8") as fh:
+        with open(path or (DASHBOARD_FILE if os.path.exists(DASHBOARD_FILE) else DENYLIST_FILE), encoding="utf-8") as fh:
             return compile_names(parse_names(fh.read()))
     except OSError:
         return compile_names(parse_names(DEFAULT_NAMES))

@@ -1,0 +1,38 @@
+name: Add Products
+
+# The dashboard's Products page: new rows (SKU + supplier link) below the last filled row. The store's next sync fills and lists them.
+# Nothing moves, so it does not wait for a running sync; its own group keeps two adds from meeting.
+
+on:
+  workflow_dispatch:
+    inputs:
+      lines:
+        description: "One product a line: a supplier link and a SKU"
+        required: true
+      dry_run:
+        description: "yes = only say what would happen"
+        default: "yes"
+
+concurrency:
+  group: product-desk
+  cancel-in-progress: false
+
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Add the rows
+        env:
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          ALLOW_DUP_SUPPLIER_LINKS: ${{ vars.ALLOW_DUP_SUPPLIER_LINKS }}
+          MODE: add
+          LINES: ${{ inputs.lines }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: python product_desk.py

@@ -1,0 +1,50 @@
+name: Correct a Product
+
+# The dashboard's Products page: one cell of one row (link, category, brand, title, or the SKU of a row that has none).
+# Queues behind a running sync: a purge there may move the rows.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "The SKU, or: <tab> row <number>"
+        required: true
+      field:
+        description: "Supplier URL, Category, Brand, Title or SKU"
+        required: true
+      value:
+        description: "The new value"
+        required: true
+      expect_link:
+        description: "For a row without a SKU: the link it must hold"
+        default: ""
+      dry_run:
+        description: "yes = only say what would change"
+        default: "yes"
+
+concurrency:
+  group: onbuy-api
+  cancel-in-progress: false
+
+jobs:
+  edit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Correct the cell
+        env:
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          ALLOW_DUP_SUPPLIER_LINKS: ${{ vars.ALLOW_DUP_SUPPLIER_LINKS }}
+          MODE: edit
+          TARGET: ${{ inputs.target }}
+          FIELD: ${{ inputs.field }}
+          VALUE: ${{ inputs.value }}
+          EXPECT_LINK: ${{ inputs.expect_link }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: python product_desk.py

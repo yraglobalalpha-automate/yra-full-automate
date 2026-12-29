@@ -1,0 +1,33 @@
+name: Find Products (read-only)
+
+# The dashboard's Products page: find rows, or list the rows that are stuck. Reads the Google sheet only - no OnBuy, no Keepa,
+# no writes - so it stays outside the onbuy-api group and answers at once, also beside a running sync.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "find | stuck"
+        default: "find"
+      query:
+        description: "SKUs, OPCs, supplier links (commas), or words of a title"
+        default: ""
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Read the sheet
+        env:
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          ALLOW_DUP_SUPPLIER_LINKS: ${{ vars.ALLOW_DUP_SUPPLIER_LINKS }}
+          MODE: ${{ inputs.mode }}
+          QUERY: ${{ inputs.query }}
+        run: python product_desk.py
