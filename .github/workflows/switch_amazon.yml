@@ -1,0 +1,59 @@
+# Started by the dashboard after it wrote SYNC_SWITCH (see sync_switch.py; one file per sync, so that both can wait for
+# their turn at the same time). By hand it does what a normal sweep does.
+name: Switch the Amazon sync off or on (stock on OnBuy)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: onbuy-api
+  cancel-in-progress: false
+
+permissions:
+  actions: write        # book the retry sweep when OnBuy's hourly limit stops this one
+  contents: read
+
+jobs:
+  switch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Stock 0 for the sync that is off, the sheet's stock for the one that is on
+        id: audit
+        env:
+          SYNC_SWITCH: ${{ vars.SYNC_SWITCH }}
+          FIX: "1"
+          BOUNCE_HANDLER: ${{ vars.BOUNCE_HANDLER }}
+          BOUNCE_DELETE_MAX: ${{ vars.BOUNCE_DELETE_MAX }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          ONBUY_USE_SANDBOX: ${{ vars.ONBUY_USE_SANDBOX }}
+          LISTING_STOCK_CAP: ${{ vars.LISTING_STOCK_CAP }}
+          PRICE_HOLD_MIN: ${{ vars.PRICE_HOLD_MIN }}
+          ONBUY_CONSUMER_KEY: ${{ secrets.ONBUY_CONSUMER_KEY }}
+          ONBUY_SECRET_KEY: ${{ secrets.ONBUY_SECRET_KEY }}
+          ONBUY_TEST_CONSUMER_KEY: ${{ secrets.ONBUY_TEST_CONSUMER_KEY }}
+          ONBUY_TEST_SECRET_KEY: ${{ secrets.ONBUY_TEST_SECRET_KEY }}
+          ONBUY_SELLER_ID: ${{ secrets.ONBUY_SELLER_ID }}
+          ONBUY_SITE_ID: ${{ secrets.ONBUY_SITE_ID }}
+        run: python audit_price_drift.py
+
+      # OnBuy allows 240 price/stock writes per clock hour. When a sync has used them up, the sweep above
+      # stops with rows left - sold-out products among them. Book one more sweep for just after the limit
+      # resets instead of waiting for the next sync (Kidoomi 2026-12-25: ~2.5 h on sale).
+      - name: Book another sweep for after OnBuy's hourly limit resets
+        if: steps.audit.outputs.sweep_retry == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          waiting=$(gh run list --workflow sweep_retry.yml --limit 5 --json status -q '[.[] | select(.status != "completed")] | length' || echo 0)
+          if [ "${waiting:-0}" -gt 0 ]; then
+            echo "a retry sweep is already booked - nothing to add"
+          else
+            gh workflow run sweep_retry.yml --ref "${GITHUB_REF_NAME}" || echo "booking failed - the next sync's sweep covers it"
+          fi

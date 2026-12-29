@@ -29,6 +29,7 @@ jobs:
       - name: Audit
         id: audit
         env:
+          SYNC_SWITCH: ${{ vars.SYNC_SWITCH }}
           FIX: ${{ inputs.fix == 'yes' && '1' || '0' }}
           BOUNCE_HANDLER: ${{ vars.BOUNCE_HANDLER }}
           BOUNCE_DELETE_MAX: ${{ vars.BOUNCE_DELETE_MAX }}

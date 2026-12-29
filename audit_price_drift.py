@@ -38,6 +38,7 @@ import json
 from onbuy_client import BASE_URL, OnBuyClient
 import held_skus
 import listings_cache
+import sync_switch
 from retry_utils import RateLimitError, raise_for_status, with_retry
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -88,6 +89,10 @@ def is_defended(sku, live_price, defended):
     return sku in defended and live_price >= defended[sku] - TOL
 
 
+# {sku: the stock its row would sell} for the rows the dashboard's eBay / Amazon switch holds at 0 (sync_switch.py); filled by sheet_rows()
+SWITCHED_OFF = {}
+
+
 def sheet_rows():
     creds = ServiceAccountCredentials.from_json_keyfile_dict(
         json.loads(os.environ["GOOGLE_CREDENTIALS"]),
@@ -101,6 +106,8 @@ def sheet_rows():
     except gspread.exceptions.WorksheetNotFound:
         pass
     out, created = {}, {}
+    switch = sync_switch.read()
+    SWITCHED_OFF.clear()
     for tab in tabs:
         for idx, row in enumerate(tab.get_all_records()):
             sku = str(row.get("SKU") or "").replace(",", "").strip()
@@ -119,7 +126,11 @@ def sheet_rows():
             # eBay-lane listing "drifted" and the fix pushed it back up each sweep (429 churn).
             # PRICE_HOLD_MIN (2026-12-18) rides the same clamp.
             stock = expected_stock(price, stock)
-            if sku not in out:
+            off = sync_switch.holds(switch, tab.title, row.get("Supplier URL"), row.get("Last Checked Time"))
+            if sku not in out or (sku in SWITCHED_OFF and not off):       # a SKU on both tabs: the sync that is on decides
+                SWITCHED_OFF.pop(sku, None)
+                if off:
+                    SWITCHED_OFF[sku] = stock
                 out[sku] = (price, stock, tab.title, idx + 2)
                 created[sku] = str(row.get("OnBuy Product Created") or "").strip().upper() == "TRUE"
     defended = {}
@@ -260,6 +271,9 @@ def handle_bounces(onbuy, failures, sheet, live_state, raw, wire, held, protecte
         entry = live_state.get(sku)
         is_held = held_skus.is_held(sku, held) or held_skus.is_held(w, held)
         action, reason = bounce_action(sheet.get(sku, (0.0, 0, "", 0)), entry, is_held)
+        if sku in SWITCHED_OFF and not is_held and SWITCHED_OFF[sku] > 0:
+            # a pause must never cost a listing: it comes back when the sync is switched on again
+            action, reason = "report", "its sync is switched off and OnBuy refused the zero - STILL ON SALE, take it off by hand"
         if action == "delete" and (held_skus.is_held(sku, protected) or held_skus.is_held(w, protected)):
             action, reason = "report", "protected SKU (protected_skus.txt) - never deleted"
         if action == "delete" and len(deleted) >= BOUNCE_DELETE_MAX:
@@ -351,11 +365,16 @@ def main():
     for sku, price, ls, tab, rn in held_zero[:40]:
         log.info("  HELD %s [%s row %d]: live stock %d, price %.2f", sku, tab, rn, ls, price)
 
-    under, over, stock_off, under_def = [], [], [], []
+    under, over, stock_off, under_def, switched = [], [], [], [], []
     for sku, (lp, lstock, upd) in live.items():
         if sku not in sheet:
             continue
         sp, sstock, tab, rown = sheet[sku]
+        if sku in SWITCHED_OFF:
+            # its sync is switched off: only the stock is touched, at the price it has now
+            if lstock > 0:
+                switched.append((sku, lp if lp > 0 else sp, lstock, tab, rown))
+            continue
         if sp <= 0:
             continue
         if lp < sp - TOL:
@@ -391,11 +410,13 @@ def main():
     for sku, sp, lp, ss, ls, upd, tab, rn in risky[:40]:
         log.info("  RISK %s [%s row %d]: sheet stock 0 vs LIVE stock %d, price %.2f, updated_at=%s", sku, tab, rn, ls, lp, upd)
 
+    log.info("SYNC SWITCHED OFF: %d row(s) held at stock 0, %d of them still showing stock on OnBuy", len(SWITCHED_OFF), len(switched))
+
     if not FIX:
         log.info("REPORT ONLY - set FIX=1 to push the sheet's price/stock onto the drifted listings")
         return
     targets = under + over + stock_off + def_stock
-    if not targets and not held_zero:
+    if not targets and not held_zero and not switched:
         log.info("nothing to fix")
         return
     log.info("FIX: pushing sheet price/stock onto %d listing(s), taking the stock off %d held listing(s)",
@@ -403,6 +424,7 @@ def main():
     payload = [(sku, sp, ss) for sku, sp, lp, ss, ls, upd, tab, rn in under + over + stock_off]
     payload += [(sku, lp, ss) for sku, sp, lp, ss, ls, upd, tab, rn in def_stock]
     payload += [(sku, price, 0) for sku, price, ls, tab, rn in held_zero]
+    payload = [(sku, price, 0) for sku, price, ls, tab, rn in switched] + payload
     fixed = failed = 0
     failures = []
     for c in range(0, len(payload), 500):

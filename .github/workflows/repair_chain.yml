@@ -82,6 +82,7 @@ jobs:
           pip install -r requirements.txt
       - name: Push sheet price/stock onto drifted listings
         env:
+          SYNC_SWITCH: ${{ vars.SYNC_SWITCH }}
           FIX: "1"
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           ONBUY_USE_SANDBOX: ${{ vars.ONBUY_USE_SANDBOX }}

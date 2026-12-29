@@ -156,6 +156,7 @@ jobs:
       - name: Price/stock audit with fix (defended SKUs excluded)
         if: ${{ !cancelled() }}
         env:
+          SYNC_SWITCH: ${{ vars.SYNC_SWITCH }}
           LISTINGS_CACHE: "listings_cache.json"
           FIX: "1"
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
