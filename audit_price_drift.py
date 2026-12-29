@@ -61,6 +61,33 @@ def expected_stock(price, stock):
     return stock
 
 
+def defended_prices(rows):
+    """{sku: the price the Buy Box engine chose} from the BuyBox tab - ONLY the rows it really lowered (Action REPRICE).
+    The tab lists every contested SKU; the HELD / NO-COST / CHEAPER-NOT-WINNING ones are not lowered on purpose, and
+    skipping them left wrong prices on sale (2026-12-29, Kidoomi 985393454220: 170.28 live, 235.79 in the sheet).
+    Row 1 is the header and row 2 the run summary."""
+    head = [str(h).strip() for h in rows[0]] if rows else []
+    if not {"SKU", "Action", "New Price"} <= set(head):
+        return {}
+    i_sku, i_act, i_new = head.index("SKU"), head.index("Action"), head.index("New Price")
+    out = {}
+    for row in rows[2:]:
+        row = list(row) + [""] * (len(head) - len(row))
+        sku = str(row[i_sku]).replace(",", "").strip()
+        try:
+            price = float(str(row[i_new]).replace(",", "").strip())
+        except ValueError:
+            continue
+        if sku and str(row[i_act]).strip().upper() == "REPRICE":
+            out[sku] = price
+    return out
+
+
+def is_defended(sku, live_price, defended):
+    """Below the sheet on purpose: the engine lowered it, and it is not below what the engine chose."""
+    return sku in defended and live_price >= defended[sku] - TOL
+
+
 def sheet_rows():
     creds = ServiceAccountCredentials.from_json_keyfile_dict(
         json.loads(os.environ["GOOGLE_CREDENTIALS"]),
@@ -95,13 +122,10 @@ def sheet_rows():
             if sku not in out:
                 out[sku] = (price, stock, tab.title, idx + 2)
                 created[sku] = str(row.get("OnBuy Product Created") or "").strip().upper() == "TRUE"
-    defended = set()
+    defended = {}
     try:
         bb = book.worksheet("BuyBox")
-        # Row 1 is the header and row 2 the run-summary meta row -
-        # contested SKUs start at row 3 (buybox_defense.py's writer).
-        defended = {str(v).replace(",", "").strip() for v in bb.col_values(1)[2:]}
-        defended.discard("")
+        defended = defended_prices(with_retry(lambda: bb.get_all_values(), what="buybox tab", max_attempts=3))
     except gspread.exceptions.WorksheetNotFound:
         pass
     except Exception as exc:  # noqa: BLE001 - advisory, never fatal
@@ -335,11 +359,11 @@ def main():
         if sp <= 0:
             continue
         if lp < sp - TOL:
-            # A SKU on the BuyBox tab is priced below the sheet ON
-            # PURPOSE (active Buy Box defense, floor-protected - see
-            # buybox_defense.py). Fixing it would undo the defense,
-            # so it is reported separately and never touched.
-            if sku in defended:
+            # A SKU the Buy Box engine lowered is below the sheet ON
+            # PURPOSE (floor-protected - see buybox_defense.py). Fixing
+            # its price would undo the defense, so it is reported
+            # separately and only its stock is ever corrected.
+            if is_defended(sku, lp, defended):
                 under_def.append((sku, sp, lp, sstock, lstock, upd, tab, rown))
             else:
                 under.append((sku, sp, lp, sstock, lstock, upd, tab, rown))
@@ -352,7 +376,9 @@ def main():
     for sku, sp, lp, ss, ls, upd, tab, rn in sorted(under, key=lambda x: x[1] - x[2], reverse=True)[:40]:
         log.info("  %s [%s row %d]: sheet %.2f vs LIVE %.2f (stock %d/%d) updated_at=%s",
                  sku, tab, rn, sp, lp, ss, ls, upd)
-    log.info("below sheet but Buy Box-defended (intentional, never fixed): %d", len(under_def))
+    log.info("below sheet but Buy Box-defended (intentional, price never fixed): %d", len(under_def))
+    def_stock = [t for t in under_def if t[3] != t[4]]
+    log.info("  of those, stock drifted (fixed at their own price): %d", len(def_stock))
     log.info("overpriced on OnBuy: %d", len(over))
     for sku, sp, lp, ss, ls, upd, tab, rn in over[:10]:
         log.info("  %s [%s row %d]: sheet %.2f vs LIVE %.2f updated_at=%s", sku, tab, rn, sp, lp, upd)
@@ -368,13 +394,14 @@ def main():
     if not FIX:
         log.info("REPORT ONLY - set FIX=1 to push the sheet's price/stock onto the drifted listings")
         return
-    targets = under + over + stock_off
+    targets = under + over + stock_off + def_stock
     if not targets and not held_zero:
         log.info("nothing to fix")
         return
     log.info("FIX: pushing sheet price/stock onto %d listing(s), taking the stock off %d held listing(s)",
              len(targets), len(held_zero))
-    payload = [(sku, sp, ss) for sku, sp, lp, ss, ls, upd, tab, rn in targets]
+    payload = [(sku, sp, ss) for sku, sp, lp, ss, ls, upd, tab, rn in under + over + stock_off]
+    payload += [(sku, lp, ss) for sku, sp, lp, ss, ls, upd, tab, rn in def_stock]
     payload += [(sku, price, 0) for sku, price, ls, tab, rn in held_zero]
     fixed = failed = 0
     failures = []
