@@ -4,7 +4,9 @@ eBay's day starts at midnight in Los Angeles (1 PM in Pakistan, 12 noon in summe
 call, but the counter kept yesterday's leftovers (0 to 260) for hours on all five stores - so every sync cut its batch to nothing and no eBay stock or
 price was looked at. The sheet knows better: a row's Last Checked Time says whether it was fetched since the day started.
 
-believable_remaining() returns eBay's figure unless it claims far more calls today than the sheet shows; then the day's budget less our own count.
+believable_remaining() returns eBay's figure unless it claims far more calls today than the sheet and the clock explain; then the day's budget less our own
+count. The sheet keeps only a row's LAST check, so once every row was looked at the count stands still: the budget is spread over the day, and the calls the
+clock explains are the second measure. (First version: it believed eBay as soon as 9 of 10 rows were checked, which stopped Kidoomi for the rest of the day.)
 A wrong guess costs nothing: a refused fetch leaves its row untouched and the sync stops after 20 refusals in a row."""
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -28,7 +30,10 @@ def believable_remaining(remaining, checked, now, budget):
     soon = now.replace(tzinfo=None) + timedelta(minutes=5)     # a stamp from the future is a typing mistake, not a check
     own = sum(1 for t in checked if start <= t <= soon)
     claimed = LIMIT - remaining
-    if claimed <= own * 2 + SLACK or own >= 0.9 * len(checked):      # it fits; or nearly every row was looked at today, so nothing is lost by believing it
+    used = own * CALLS_PER_ROW
+    if own >= 0.9 * len(checked):                              # the whole sheet was looked at: from here on only the clock tells how much more went
+        used = max(used, budget * (now - day_start(now)).total_seconds() / 86400)
+    if not checked or claimed <= used + SLACK:
         return remaining, ""
-    mine = max(remaining, budget - int(own * CALLS_PER_ROW))
+    mine = max(remaining, budget - int(used))
     return mine, f"eBay says {claimed} call(s) used since {start:%H:%M}, the sheet shows {own} row(s) checked"
