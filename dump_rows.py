@@ -2,7 +2,7 @@
 
 Built 2026-09-11 while diagnosing rows whose four Amazon columns were
 filled although their Supplier URL cell was empty. WebFetch cannot see
-this Sheet (it fabricates - see CLAUDE.md), so any question about real
+this Sheet (it fabricates), so any question about real
 cell contents gets answered by running this and reading the output.
 Writes nothing to the Sheet, Supabase or OnBuy; costs no Keepa tokens.
 
