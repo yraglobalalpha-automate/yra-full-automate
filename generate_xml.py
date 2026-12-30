@@ -15,6 +15,7 @@ import requests
 from oauth2client.service_account import ServiceAccountCredentials
 
 import oversell_guard
+import ebay_quota
 import rotation
 import sheet_tabs
 
@@ -2193,6 +2194,12 @@ def main():
         # adaptive batch can now carry up to half the daily budget, and a run
         # that outruns the window gets a 429 on every remaining row.
         _eb_left = ebay_calls_remaining(token)
+        # After eBay's day starts its counter can keep yesterday's leftovers (30 Dec 2026): check it against the sheet.
+        _eb_left, _eb_why = ebay_quota.believable_remaining(
+            _eb_left, [parse_time(r.get("Last Checked Time", "")) for r in data if supplier_of(r.get("Supplier URL")) == "eBay"],
+            datetime.now(PK_TZ), EBAY_DAILY_CALL_BUDGET)
+        if _eb_why:
+            logger.warning("eBay's counter looks stuck: %s - going by our own count", _eb_why)
         if _eb_left is not None:
             _eb_reserve = int(os.getenv("EBAY_CALL_RESERVE") or "150")
             _eb_allowed = max(0, _eb_left - _eb_reserve)
