@@ -85,7 +85,7 @@ def load_tab(ws):
         if not sku and not url:
             continue
         rows.append({"tab": ws.title, "row": n, "sku": sku, "url": url, "stock": to_int(cell(r, "Stock")), "sync": cell(r, "Sync Status"),
-                     "brand": cell(r, "Brand"), "checked": cell(r, "Last Checked Time"),
+                     "brand": cell(r, "Brand"), "checked": cell(r, "Last Checked Time"), "flag": cell(r, "Price Check Flag"),
                      "created": cell(r, "OnBuy Product Created").upper() == "TRUE", "title": cell(r, "Title"), "cells": list(r)})
     return headers, rows
 
@@ -121,6 +121,8 @@ def classify(r, today=None):
     if is_brand_blocked(r["sync"], r["brand"], today):
         return "brand"
     if r["stock"] == 0 and r["checked"] and "/itm/" in r["url"]:
+        if str(r.get("flag") or "").startswith(gx.LOW_STOCK_NOTE):
+            return None                                  # a few left on eBay: held at 0 by EBAY_MIN_STOCK, not sold out - no eBay call spent on it
         return "oos"
     return None
 

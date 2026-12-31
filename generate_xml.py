@@ -1159,6 +1159,9 @@ def _fetch_item_group_as_item(item_group_id, token):
 
 
 # ================= EBAY FETCH =================
+LOW_STOCK_NOTE = "Low stock on eBay"      # Price Check Flag cell of a row EBAY_MIN_STOCK holds at 0
+
+
 def get_ebay_data(url, token):
     """Returns (available, data). available=False with empty_ebay_response()
     means eBay gave us a definitive "not available" answer (404 / no price /
@@ -1241,6 +1244,12 @@ def get_ebay_data(url, token):
             # overselling is the costlier mistake.
             if str(est.get("availabilityThresholdType") or "") == "MORE_THAN":
                 stock = est.get("estimatedAvailabilityThreshold") or 0
+    # EBAY_MIN_STOCK (user 2026-12-31): an item with fewer than this many left counts as out of stock -
+    # the last pieces are gone before the next check. Held only on a number eBay states; an unknown one
+    # never holds. The item itself is fine (available stays True), so the row keeps its content, is never
+    # purged as sold out, and comes back by itself when the seller restocks. 0 = off.
+    ebay_min = int(os.getenv("EBAY_MIN_STOCK") or "0")
+    low_stock = int(stock) if stock and 0 < stock < ebay_min else 0
     if not stock or stock <= 0:
         stock = 5
     # LISTING_STOCK_CAP (user 2026-12-10, all stores): cap what OnBuy can sell between two checks -
@@ -1248,6 +1257,9 @@ def get_ebay_data(url, token):
     stock_cap = int(os.getenv("LISTING_STOCK_CAP") or "0")
     if stock_cap > 0:
         stock = min(stock, stock_cap)
+    if low_stock:
+        logger.info("LOW STOCK (%d left, treated as out of stock): %s", low_stock, item_id)
+        stock = 0
 
     html_description = sanitize_description(data.get("description", ""))
 
@@ -1297,6 +1309,7 @@ def get_ebay_data(url, token):
 
     return True, {
         "stock": stock,
+        "low_stock": low_stock,      # how many are left when EBAY_MIN_STOCK holds the item at 0, else 0
         "price": price,
         "description": html_description,
         "main_image": main_image,
@@ -2636,7 +2649,10 @@ def main():
         # Relative to the margin the formula gives THIS row (its band and
         # its category's commission), so a cheap item in the 100% band is
         # not "High" just for being priced by the book.
-        if stock == 0 or cost_price <= 0 or formula_price <= 0:
+        low_stock = ebay_data.get("low_stock") or 0      # held by EBAY_MIN_STOCK: said in the cell, and purge_dead_rows leaves such a row alone
+        if low_stock:
+            price_check_flag = f"{LOW_STOCK_NOTE}: {low_stock} left"
+        elif stock == 0 or cost_price <= 0 or formula_price <= 0:
             price_check_flag = ""
         else:
             margin_pct = (selling_price - cost_price) / cost_price * 100
@@ -2787,7 +2803,7 @@ def main():
                 stock = 0
 
             try:
-                if not already_created and not available:
+                if not already_created and (not available or low_stock):
                     # Dead sourcing link on a never-created row: eBay says
                     # the listing is gone (404/no price), so there is no
                     # title, price, or stock to build a product from - a
@@ -2917,6 +2933,8 @@ def main():
                     # itself needs a look.
                     sync_status = ("Skipped: no buyable offer visible on Amazon right now - "
                                    "retried automatically every run; check the link only if this persists")
+                elif low_stock:
+                    sync_status = f"Skipped: only {low_stock} left on eBay - listed by itself when more arrive"
                 else:
                     sync_status = "Skipped: eBay listing unavailable - replace or remove the link"
                 logger.info(

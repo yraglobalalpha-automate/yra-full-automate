@@ -70,6 +70,7 @@ jobs:
           KEEPA_API_KEY: ${{ secrets.KEEPA_API_KEY }}
           KEEPA_BUYBOX: ${{ vars.KEEPA_BUYBOX }}
           AMAZON_MIN_STOCK: ${{ vars.AMAZON_MIN_STOCK }}
+          EBAY_MIN_STOCK: ${{ vars.EBAY_MIN_STOCK }}
           AMAZON_MAX_DELIVERY_DAYS: ${{ vars.AMAZON_MAX_DELIVERY_DAYS }}
           PRICE_HOLD_MIN: ${{ vars.PRICE_HOLD_MIN }}
           AMAZON_OWN_OFFER_ONLY: ${{ vars.AMAZON_OWN_OFFER_ONLY }}
@@ -143,6 +144,7 @@ jobs:
           KEEPA_API_KEY: ${{ secrets.KEEPA_API_KEY }}
           KEEPA_BUYBOX: ${{ vars.KEEPA_BUYBOX }}
           AMAZON_MIN_STOCK: ${{ vars.AMAZON_MIN_STOCK }}
+          EBAY_MIN_STOCK: ${{ vars.EBAY_MIN_STOCK }}
           AMAZON_MAX_DELIVERY_DAYS: ${{ vars.AMAZON_MAX_DELIVERY_DAYS }}
           PRICE_HOLD_MIN: ${{ vars.PRICE_HOLD_MIN }}
           AMAZON_OWN_OFFER_ONLY: ${{ vars.AMAZON_OWN_OFFER_ONLY }}

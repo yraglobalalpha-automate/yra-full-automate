@@ -89,6 +89,7 @@ jobs:
           FEE_MODE: ${{ vars.FEE_MODE }}
           PROFIT_SCHEDULE: ${{ vars.PROFIT_SCHEDULE }}
           LISTING_STOCK_CAP: ${{ vars.LISTING_STOCK_CAP }}
+          EBAY_MIN_STOCK: ${{ vars.EBAY_MIN_STOCK }}
           PRICE_HOLD_MIN: ${{ vars.PRICE_HOLD_MIN }}
           FEE_TIER_MODE: ${{ vars.FEE_TIER_MODE }}
           # eBay's delivery fee in the cost base and the Shipping Cost (£) cell (user 2026-10-02): '1' = on, 'shadow' =
