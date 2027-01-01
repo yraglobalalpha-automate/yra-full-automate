@@ -31,6 +31,7 @@ WEIGHT_STOCK_6_TO_10 = 0.85
 WEIGHT_STOCK_OVER_10 = 0.7
 WEIGHT_OUT_OF_STOCK = float(os.getenv("ROTATION_OOS_WEIGHT") or "2.5")   # top priority: a restock must go back on sale first (user 2026-12-03); 0.3 = the old cannot-oversell setting
 WEIGHT_NEEDS_HUMAN = 0.25      # flagged and not live: only a person can move it on
+WEIGHT_WAITING = 1.0           # not listed yet, waiting for the supplier to have it
 MAX_AGE_HOURS = float(os.getenv("ROTATION_MAX_AGE_HOURS") or "72")
 
 # Risk tiering by SOURCE (2026-12-14, boss-approved): the stock cap pinned most
@@ -47,6 +48,9 @@ RISK_STOCK = int(os.getenv("ROTATION_RISK_STOCK") or "15")   # a known "N left" 
 _LEFT_RE = re.compile(r"\((?:Buy Box, |Amazon, )?(\d+) left\)")
 
 _HUMAN_PREFIXES = ("Failed", "BRAND BLOCKED", "Skipped")
+# These skips are retried by the pipeline itself and wait for the SUPPLIER, not for a person (2027-01-01: 487 Ardwick rows
+# with no Amazon offer sat unread for 10 days behind the 0.25 weight).
+_SUPPLIER_WAIT_PREFIXES = ("Skipped: no buyable offer", "Skipped: only ")
 _GUARANTEE_BONUS = 1e9  # lifts a row past every weighted score; oldest first among them
 
 
@@ -62,8 +66,12 @@ def is_live(row):
     return str(row.get("OnBuy Product Created") or "").strip().upper() == "TRUE"
 
 
+def waiting_on_supplier(row):
+    return str(row.get("Sync Status") or "").strip().startswith(_SUPPLIER_WAIT_PREFIXES)
+
+
 def needs_human(row):
-    return str(row.get("Sync Status") or "").strip().startswith(_HUMAN_PREFIXES)
+    return str(row.get("Sync Status") or "").strip().startswith(_HUMAN_PREFIXES) and not waiting_on_supplier(row)
 
 
 def amazon_risk(row):
@@ -91,24 +99,8 @@ def amazon_risk(row):
 def row_weight(row):
     if needs_human(row) and not is_live(row):
         return WEIGHT_NEEDS_HUMAN
-    stock = sheet_stock(row)
-    if stock < 0:
-        return 1.0                       # never fetched: its (huge) age decides
-    if stock == 0:
-        return WEIGHT_OUT_OF_STOCK
-    risk = amazon_risk(row)
-    if risk == "risky":
-        return WEIGHT_RISKY_SOURCE
-    if risk == "safe":
-        return WEIGHT_SAFE_SOURCE
-    if stock <= 5:
-        return WEIGHT_BY_STOCK[stock]
-    return WEIGHT_STOCK_6_TO_10 if stock <= 10 else WEIGHT_STOCK_OVER_10
-
-
-def row_weight(row):
-    if needs_human(row) and not is_live(row):
-        return WEIGHT_NEEDS_HUMAN
+    if waiting_on_supplier(row) and not is_live(row):
+        return WEIGHT_WAITING
     stock = sheet_stock(row)
     if stock < 0:
         return 1.0                       # never fetched: its (huge) age decides

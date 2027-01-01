@@ -162,3 +162,12 @@ def test_ebay_row_without_amazon_columns_keeps_stock_weight():
 def test_oos_still_outranks_risk_columns():
     row = {"Stock": "0", "Amazon Availability": "In stock (3rd party)"}
     assert rotation.row_weight(row) == rotation.WEIGHT_OUT_OF_STOCK
+
+
+def test_a_product_waiting_for_the_supplier_is_not_treated_as_needing_a_person():
+    for sync in ("Skipped: no buyable offer visible on Amazon right now - retried automatically every run",
+                 "Skipped: only 2 left on eBay - listed by itself when more arrive"):
+        waiting = row(0, 40, sync=sync, created="")
+        assert not rotation.needs_human(waiting) and rotation.row_weight(waiting) == rotation.WEIGHT_WAITING
+    dead = row(0, 40, sync="Skipped: eBay listing unavailable - replace or remove the link", created="")
+    assert rotation.needs_human(dead) and rotation.row_weight(dead) == rotation.WEIGHT_NEEDS_HUMAN

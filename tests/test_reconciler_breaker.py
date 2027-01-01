@@ -49,6 +49,15 @@ class FakeQueueTab:
 
     def __init__(self):
         self.appended = []
+        self.batches = []
+        self.row_deletes = []
+        self.spreadsheet = self
+
+    def batch_update(self, data, **kw):
+        if isinstance(data, dict):           # spreadsheet.batch_update: row removals
+            self.row_deletes.append(data["requests"])
+        else:
+            self.batches.append(list(data))
 
     def append_rows(self, rows, **kw):
         self.appended.extend(rows)
@@ -122,3 +131,50 @@ def test_normal_small_deletion_is_still_handled(harness):
     assert all(stock == 0 for _s, _p, stock in harness.onbuy.updates[0])    # stock zeroed
     assert len(harness.tab.appended) == 10                                  # queued for the grace window
     assert harness.notify.sent == [("Delist reconciler: sheet-deleted products taken off OnBuy", True)]  # routine
+
+
+def test_a_sku_onbuy_already_reports_gone_is_remembered_and_not_asked_again(harness):
+    asked = []
+
+    def check(skus):
+        asked.append(list(skus))
+        return [{"sku": s, "error": "SKU not found"} for s in skus]
+    harness.onbuy.check_winning = check
+    harness.arm(created_n=1000, on_sheet=990)
+    dr.run(object(), harness.onbuy)
+    assert [r[4] for r in harness.tab.appended] == [dr.GONE_NOTE] * 10 and all(r[3] for r in harness.tab.appended)
+    assert harness.onbuy.updates == [] and harness.onbuy.sends == []
+    # the next run finds them on the queue tab and asks OnBuy nothing
+    queue = {r[0]: {"row": i + 2, "first": r[1], "zeroed": "", "deleted": r[3], "note": r[4]} for i, r in enumerate(harness.tab.appended)}
+    asked.clear()
+    harness.arm(created_n=1000, on_sheet=990, queue=queue)
+    dr.run(object(), harness.onbuy)
+    assert asked == [] and harness.tab.row_deletes == []
+
+
+def test_finished_rows_are_kept_a_month_and_removed_in_one_write(harness):
+    ago = lambda d: (datetime.now(timezone.utc) - timedelta(days=d)).strftime(dr.TS)
+    queue = {f"SKU{990 + i:04d}": {"row": i + 2, "first": ago(d), "zeroed": "", "deleted": ago(d), "note": dr.GONE_NOTE}
+             for i, d in enumerate([8, 29, 31, 45])}
+    queue["SKU0001"] = {"row": 6, "first": ago(3), "zeroed": "", "deleted": ago(2), "note": ""}     # back on the sheet
+    harness.arm(created_n=1000, on_sheet=990, queue=queue)
+    dr.run(object(), harness.onbuy)
+    assert len(harness.tab.row_deletes) == 1
+    assert [q["deleteDimension"]["range"]["startIndex"] + 1 for q in harness.tab.row_deletes[0]] == [6, 5, 4]
+
+
+def test_delete_notes_are_written_in_one_batch(harness):
+    old = (datetime.now(timezone.utc) - timedelta(hours=30)).strftime(dr.TS)
+    queue = {f"SKU{i:04d}": {"row": i - 988, "first": old, "zeroed": old, "deleted": "", "note": ""} for i in range(990, 1000)}
+
+    class Resp:
+        def __init__(self, sku):
+            self.sku = sku
+
+        def json(self):
+            return {"results": {self.sku: {"status": "ok"}}}
+    harness.onbuy._send = lambda *a, **k: Resp(k["json"]["skus"][0])
+    harness.arm(created_n=1000, on_sheet=990, queue=queue)
+    dr.run(object(), harness.onbuy)
+    assert len(harness.tab.batches) == 1 and len(harness.tab.batches[0]) == 10
+    assert all(m["range"].startswith("D") for m in harness.tab.batches[0])

@@ -348,6 +348,8 @@ def main():
                    "DRY RUN" if DRY_RUN else "LIVE"]]
         with_retry(lambda: tab.clear(), what="buybox tab clear", max_attempts=3)
         body = header + log_rows
+        if len(body) > tab.row_count:        # 2027-01-01: a 500-row tab refused the rest, and the price audit reads this tab
+            with_retry(lambda: tab.resize(rows=len(body) + 100), what="buybox tab resize", max_attempts=3)
         for i in range(0, len(body), 500):
             chunk = body[i:i + 500]
             with_retry(lambda c=chunk, off=i: tab.update(f"A{off + 1}", c, value_input_option="RAW"),

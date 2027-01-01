@@ -49,6 +49,10 @@ MASS_FRACTION = float(os.getenv("DELIST_MASS_FRACTION") or "0.10")
 ALLOW_MASS = (os.getenv("DELIST_ALLOW_MASS") or "").strip().lower() in ("1", "yes", "true")
 # Zero/delete batches at least this large are never "routine" mail.
 BIG_BATCH = 25
+# Finished deletions and SKUs OnBuy already reports gone stay on the queue tab this long, so OnBuy is not asked about them
+# again on every run (2027-01-01: 11,000 of them were probed every hour).
+KEEP_DAYS = float(os.getenv("DELIST_KEEP_DAYS") or "30")
+GONE_NOTE = "already gone"
 
 
 def mass_action_tripped(pending, created, min_count=MASS_MIN, fraction=MASS_FRACTION, allow=ALLOW_MASS):
@@ -119,11 +123,11 @@ def _queue(book):
 
 
 def _delete_rows(tab, rownums):
-    for n in sorted(set(rownums), reverse=True):
-        with_retry(lambda n=n: tab.spreadsheet.batch_update({"requests": [{"deleteDimension": {
-            "range": {"sheetId": tab.id, "dimension": "ROWS",
-                      "startIndex": n - 1, "endIndex": n}}}]}),
-            what="delist queue row delete", max_attempts=3)
+    """Remove these rows in ONE write (bottom up, so the numbers stay right)."""
+    requests = [{"deleteDimension": {"range": {"sheetId": tab.id, "dimension": "ROWS", "startIndex": n - 1, "endIndex": n}}}
+                for n in sorted(set(rownums), reverse=True)]
+    if requests:
+        with_retry(lambda: tab.spreadsheet.batch_update({"requests": requests}), what="delist queue row delete", max_attempts=3)
 
 
 def _check_gone(onbuy, skus):
@@ -209,9 +213,10 @@ def run(book, onbuy):
     pardon_rows = []
     missing_skus = {r["sku"] for r in missing}
     for sku, ent in list(queue.items()):
-        if sku not in missing_skus and not ent["deleted"]:
+        if sku not in missing_skus:          # back on a product tab: forget it, so a later removal is handled afresh
             pardon_rows.append(ent["row"])
-            pardoned.append(sku)
+            if not ent["deleted"]:
+                pardoned.append(sku)
             del queue[sku]
 
     # 2. new missing SKUs: probe (read-only), CIRCUIT BREAKER, then mark the
@@ -233,7 +238,8 @@ def run(book, onbuy):
         return
     if gone:
         supabase_db.mark_listing_inactive(sorted(gone))
-        print(f"delist: {len(gone)} missing SKU(s) already gone on OnBuy - registry marked inactive")
+        print(f"delist: {len(gone)} missing SKU(s) already gone on OnBuy - registry marked inactive, remembered for {KEEP_DAYS:.0f} days")
+    rows = [[sku, now_s, "", now_s, GONE_NOTE] for sku in sorted(gone)]
     if to_queue:
         zero_batch = [(r["sku"], r["price"], 0) for r in to_queue if r["price"] and r["price"] > 0]
         zero_ok = set()
@@ -246,37 +252,42 @@ def run(book, onbuy):
                 zero_ok.update(s for s, _p, _st in chunk if not errs.get(s, "missing"))
             except Exception as exc:  # noqa: BLE001
                 print(f"delist: stock-zero batch failed ({exc}) - queued anyway, delete follows the grace window")
-        rows = [[r["sku"], now_s, (now_s if r["sku"] in zero_ok else ""), "", ""] for r in to_queue]
+        rows += [[r["sku"], now_s, (now_s if r["sku"] in zero_ok else ""), "", ""] for r in to_queue]
+        zeroed = sorted(zero_ok)
+    if rows:
         with_retry(lambda: tab.append_rows(rows, value_input_option="RAW", table_range="A1"),
                    what="delist queue append", max_attempts=3)
-        zeroed = sorted(zero_ok)
+    if to_queue:
         print(f"delist: queued {len(to_queue)} (stock zeroed on {len(zeroed)}); delete after {GRACE_HOURS:.0f}h absence")
 
     # 3. grace window over -> delete
     due = [(sku, ent) for sku, ent in queue.items()
            if not ent["deleted"] and (_parse_ts(ent["first"]) or now) <= now - timedelta(hours=GRACE_HOURS)]
-    for sku, ent in due[:MAX_DELETES]:
-        outcome = _delete_listing(onbuy, sku)
-        if outcome == "rate limited":
-            print("delist: rate limited - remaining deletes wait for the next run")
-            break
-        if outcome in ("ok", "gone"):
-            deleted.append(sku)
-            with_retry(lambda e=ent: tab.update(f"D{e['row']}", [[now_s]], value_input_option="RAW"),
-                       what="delist mark deleted", max_attempts=3)
-        elif outcome == "suspended":
-            kept_suspended.append(sku)
-            if ent["note"] != "suspended":
-                with_retry(lambda e=ent: tab.update(f"E{e['row']}", [["suspended"]], value_input_option="RAW"),
-                           what="delist mark suspended", max_attempts=3)
-        else:
-            print(f"delist: DELETE {sku} refused: {outcome}")
+    marks = []                               # the sheet notes, written together (one write, not one per SKU)
+    try:
+        for sku, ent in due[:MAX_DELETES]:
+            outcome = _delete_listing(onbuy, sku)
+            if outcome == "rate limited":
+                print("delist: rate limited - remaining deletes wait for the next run")
+                break
+            if outcome in ("ok", "gone"):
+                deleted.append(sku)
+                marks.append({"range": f"D{ent['row']}", "values": [[now_s]]})
+            elif outcome == "suspended":
+                kept_suspended.append(sku)
+                if ent["note"] != "suspended":
+                    marks.append({"range": f"E{ent['row']}", "values": [["suspended"]]})
+            else:
+                print(f"delist: DELETE {sku} refused: {outcome}")
+    finally:
+        if marks:
+            with_retry(lambda: tab.batch_update(marks, value_input_option="RAW"), what="delist marks", max_attempts=3)
     if deleted:
         supabase_db.mark_listing_inactive(deleted)
 
-    # 4. housekeeping: drop pardoned rows and deleted rows older than 7 days
+    # 4. housekeeping: drop pardoned rows and finished rows older than KEEP_DAYS
     old_rows = [ent["row"] for ent in queue.values()
-                if ent["deleted"] and (_parse_ts(ent["deleted"]) or now) <= now - timedelta(days=7)]
+                if ent["deleted"] and (_parse_ts(ent["deleted"]) or now) <= now - timedelta(days=KEEP_DAYS)]
     _delete_rows(tab, pardon_rows + old_rows)
 
     print(f"delist: pardoned {len(pardoned)} | zeroed {len(zeroed)} | deleted {len(deleted)}"
