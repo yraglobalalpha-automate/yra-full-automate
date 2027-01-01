@@ -226,6 +226,13 @@ def run(book, onbuy):
     if new:
         gone = _check_gone(onbuy, [r["sku"] for r in new])
         to_queue = [r for r in new if r["sku"] not in gone]
+    # What OnBuy itself says is gone is recorded first: it is not a change to any listing, and it must stick even when the
+    # breaker below refuses, or a large backlog is asked about again on every run.
+    if gone:
+        supabase_db.mark_listing_inactive(sorted(gone))
+        rows = [[sku, now_s, "", now_s, GONE_NOTE] for sku in sorted(gone)]
+        with_retry(lambda: tab.append_rows(rows, value_input_option="RAW", table_range="A1"), what="delist gone append", max_attempts=3)
+        print(f"delist: {len(gone)} missing SKU(s) already gone on OnBuy - registry marked inactive, remembered for {KEEP_DAYS:.0f} days")
     pending = len(to_queue) + sum(1 for e in queue.values() if not e["deleted"])
     if mass_action_tripped(pending, len(created)):
         _alert_refusal(
@@ -236,10 +243,6 @@ def run(book, onbuy):
             "deletions are on hold. Check the spreadsheet's tabs (is 'Sheet1' intact?). If these really are "
             "deliberate deletions, set the DELIST_ALLOW_MASS repo variable to 1 to proceed.")
         return
-    if gone:
-        supabase_db.mark_listing_inactive(sorted(gone))
-        print(f"delist: {len(gone)} missing SKU(s) already gone on OnBuy - registry marked inactive, remembered for {KEEP_DAYS:.0f} days")
-    rows = [[sku, now_s, "", now_s, GONE_NOTE] for sku in sorted(gone)]
     if to_queue:
         zero_batch = [(r["sku"], r["price"], 0) for r in to_queue if r["price"] and r["price"] > 0]
         zero_ok = set()
@@ -252,12 +255,10 @@ def run(book, onbuy):
                 zero_ok.update(s for s, _p, _st in chunk if not errs.get(s, "missing"))
             except Exception as exc:  # noqa: BLE001
                 print(f"delist: stock-zero batch failed ({exc}) - queued anyway, delete follows the grace window")
-        rows += [[r["sku"], now_s, (now_s if r["sku"] in zero_ok else ""), "", ""] for r in to_queue]
+        rows = [[r["sku"], now_s, (now_s if r["sku"] in zero_ok else ""), "", ""] for r in to_queue]
         zeroed = sorted(zero_ok)
-    if rows:
         with_retry(lambda: tab.append_rows(rows, value_input_option="RAW", table_range="A1"),
                    what="delist queue append", max_attempts=3)
-    if to_queue:
         print(f"delist: queued {len(to_queue)} (stock zeroed on {len(zeroed)}); delete after {GRACE_HOURS:.0f}h absence")
 
     # 3. grace window over -> delete

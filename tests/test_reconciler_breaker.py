@@ -178,3 +178,12 @@ def test_delete_notes_are_written_in_one_batch(harness):
     dr.run(object(), harness.onbuy)
     assert len(harness.tab.batches) == 1 and len(harness.tab.batches[0]) == 10
     assert all(m["range"].startswith("D") for m in harness.tab.batches[0])
+
+
+def test_what_onbuy_confirms_as_gone_is_remembered_even_when_the_run_refuses(harness):
+    harness.onbuy.check_winning = lambda skus: [{"sku": s, "error": "SKU not found"} for s in skus if int(s[3:]) < 500]
+    harness.arm(created_n=1000, on_sheet=0)          # 500 really gone, 500 look live: too many, refuse
+    dr.run(object(), harness.onbuy)
+    assert len(harness.tab.appended) == 500 and all(r[4] == dr.GONE_NOTE for r in harness.tab.appended)
+    assert harness.onbuy.updates == [] and harness.onbuy.sends == []
+    assert [s for s, _r in harness.notify.sent] == ["Delist reconciler refused to act"]
